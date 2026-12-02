@@ -354,7 +354,8 @@ public class DirectoryService {
     public void updateElement(UUID elementUuid, ElementAttributes newElementAttributes, String userId) {
         DirectoryElementEntity directoryElement = getDirectoryElementEntity(elementUuid);
         if (!directoryElement.isAttributesUpdatable(newElementAttributes, userId) ||
-            !directoryElement.getName().equals(newElementAttributes.getElementName()) &&
+                // null name are allowed and may be duplicated (when the name is stored elsewhere like the network modifications)
+                directoryElement.getName() != null && newElementAttributes.getElementName() != null && !directoryElement.getName().equals(newElementAttributes.getElementName()) &&
                 directoryHasElementOfNameAndType(directoryElement.getParentId(), newElementAttributes.getElementName(), directoryElement.getType(), userId)) {
             throw DirectoryException.of(DIRECTORY_PERMISSION_DENIED,
                 "Update forbidden for element '%s': invalid permissions or duplicate name",
