@@ -98,8 +98,8 @@ public class DirectoryService {
     }
 
     private ElementAttributes createElementWithNotif(ElementAttributes elementAttributes, UUID parentDirectoryUuid, String userId, boolean generateNewName) {
-        if (elementAttributes.getElementName().isBlank()) {
-            throw DirectoryException.of(DIRECTORY_ELEMENT_NAME_BLANK, "Element name must not be blank");
+        if (elementAttributes.getType().equals(DIRECTORY) && elementAttributes.getElementName().isBlank()) {
+            throw DirectoryException.of(DIRECTORY_ELEMENT_NAME_BLANK, "Directory name must not be blank");
         }
         assertDirectoryExist(parentDirectoryUuid);
         DirectoryElementEntity elementEntity = insertElement(elementAttributes, parentDirectoryUuid, userId, generateNewName);
@@ -354,7 +354,8 @@ public class DirectoryService {
     public void updateElement(UUID elementUuid, ElementAttributes newElementAttributes, String userId) {
         DirectoryElementEntity directoryElement = getDirectoryElementEntity(elementUuid);
         if (!directoryElement.isAttributesUpdatable(newElementAttributes, userId) ||
-            !directoryElement.getName().equals(newElementAttributes.getElementName()) &&
+                // null name are allowed and may be duplicated (when the name is stored elsewhere like the network modifications)
+                directoryElement.getName() != null && newElementAttributes.getElementName() != null && !directoryElement.getName().equals(newElementAttributes.getElementName()) &&
                 directoryHasElementOfNameAndType(directoryElement.getParentId(), newElementAttributes.getElementName(), directoryElement.getType(), userId)) {
             throw DirectoryException.of(DIRECTORY_PERMISSION_DENIED,
                 "Update forbidden for element '%s': invalid permissions or duplicate name",
