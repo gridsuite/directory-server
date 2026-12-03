@@ -98,8 +98,8 @@ public class DirectoryService {
     }
 
     private ElementAttributes createElementWithNotif(ElementAttributes elementAttributes, UUID parentDirectoryUuid, String userId, boolean generateNewName) {
-        if (elementAttributes.getElementName().isBlank()) {
-            throw DirectoryException.of(DIRECTORY_ELEMENT_NAME_BLANK, "Element name must not be blank");
+        if (elementAttributes.getType().equals(DIRECTORY) && elementAttributes.getElementName().isBlank()) {
+            throw DirectoryException.of(DIRECTORY_ELEMENT_NAME_BLANK, "Directory name must not be blank");
         }
         assertDirectoryExist(parentDirectoryUuid);
         DirectoryElementEntity elementEntity = insertElement(elementAttributes, parentDirectoryUuid, userId, generateNewName);
@@ -354,7 +354,8 @@ public class DirectoryService {
     public void updateElement(UUID elementUuid, ElementAttributes newElementAttributes, String userId) {
         DirectoryElementEntity directoryElement = getDirectoryElementEntity(elementUuid);
         if (!directoryElement.isAttributesUpdatable(newElementAttributes, userId) ||
-            !directoryElement.getName().equals(newElementAttributes.getElementName()) &&
+                // null name are allowed and may be duplicated (when the name is stored elsewhere like the network modifications)
+                directoryElement.getName() != null && newElementAttributes.getElementName() != null && !directoryElement.getName().equals(newElementAttributes.getElementName()) &&
                 directoryHasElementOfNameAndType(directoryElement.getParentId(), newElementAttributes.getElementName(), directoryElement.getType(), userId)) {
             throw DirectoryException.of(DIRECTORY_PERMISSION_DENIED,
                 "Update forbidden for element '%s': invalid permissions or duplicate name",
@@ -367,17 +368,19 @@ public class DirectoryService {
     }
 
     @Transactional
-    public void createElementReference(UUID elementUuid, ReferenceAttributes referenceAttributes, boolean recreate, String userId) {
+    public void createElementReferences(UUID elementUuid, List<ReferenceAttributes> referencesAttributes, boolean recreate, String userId) {
         DirectoryElementEntity directoryElementEntity = getDirectoryElementEntity(elementUuid);
-        Optional<ReferenceEmbeddable> reference = directoryElementEntity.getReference(referenceAttributes.getReferenceId());
-        if (reference.isPresent()) {
-            if (recreate) {
-                directoryElementEntity.removeReference(referenceAttributes.getReferenceId());
-            } else {
-                throw DirectoryException.of(DIRECTORY_REFERENCE_ALREADY_EXISTS, "Reference '%s' already exists for element '%s'", referenceAttributes.getReferenceId(), elementUuid);
+        for (ReferenceAttributes referenceAttributes : referencesAttributes) {
+            Optional<ReferenceEmbeddable> reference = directoryElementEntity.getReference(referenceAttributes.getReferenceId());
+            if (reference.isPresent()) {
+                if (recreate) {
+                    directoryElementEntity.removeReference(referenceAttributes.getReferenceId());
+                } else {
+                    throw DirectoryException.of(DIRECTORY_REFERENCE_ALREADY_EXISTS, "Reference '%s' already exists for element '%s'", referenceAttributes.getReferenceId(), elementUuid);
+                }
             }
+            directoryElementEntity.addReference(createReferenceEntity(referenceAttributes));
         }
-        directoryElementEntity.addReference(createReferenceEntity(referenceAttributes));
         notifyDirectoryHasChanged(directoryElementEntity.getParentId() == null ? elementUuid : directoryElementEntity.getParentId(), userId, directoryElementEntity.getName());
     }
 
@@ -394,19 +397,21 @@ public class DirectoryService {
     }
 
     @Transactional
-    public void updateElementReference(@NonNull UUID elementId, @NonNull UUID referenceId, @NonNull ReferenceAttributes referenceAttributes, String userId) {
+    public void updateElementReferences(@NonNull UUID elementId, @NonNull List<ReferenceAttributes> referencesAttributes, String userId) {
         DirectoryElementEntity directoryElementEntity = getDirectoryElementEntity(elementId);
-        ReferenceEmbeddable reference = directoryElementEntity.getReference(referenceId)
-            .orElseThrow(() -> DirectoryException.createElementNotFound(REFERENCE, referenceAttributes.getReferenceId()));
-        reference.setReferenceContainer(createReferencePathEntity(referenceAttributes.getReferenceContainer()));
-        reference.setReferenceType(referenceAttributes.getReferenceType().name());
+        referencesAttributes.forEach(referenceAttributes -> {
+            ReferenceEmbeddable reference = directoryElementEntity.getReference(referenceAttributes.getReferenceId())
+                .orElseThrow(() -> DirectoryException.createElementNotFound(REFERENCE, referenceAttributes.getReferenceId()));
+            reference.setReferenceContainer(createReferencePathEntity(referenceAttributes.getReferenceContainer()));
+            reference.setReferenceType(referenceAttributes.getReferenceType().name());
+        });
         notifyDirectoryHasChanged(directoryElementEntity.getParentId() == null ? elementId : directoryElementEntity.getParentId(), userId, directoryElementEntity.getName());
     }
 
     @Transactional
-    public void deleteElementReference(UUID elementUuid, UUID referenceUuid, String userId) {
+    public void deleteElementReferences(UUID elementUuid, List<UUID> referenceUuids, String userId) {
         DirectoryElementEntity directoryElementEntity = getDirectoryElementEntity(elementUuid);
-        directoryElementEntity.removeReference(referenceUuid);
+        referenceUuids.forEach(directoryElementEntity::removeReference);
         notifyDirectoryHasChanged(directoryElementEntity.getParentId() == null ? elementUuid : directoryElementEntity.getParentId(), userId, directoryElementEntity.getName());
     }
 
