@@ -500,7 +500,7 @@ public class DirectoryService {
                 element.getId());
         }
 
-        if (directoryHasElementOfNameAndType(newDirectoryUuid, element.getName(), element.getType(), userId)) {
+        if (element.getName() != null && directoryHasElementOfNameAndType(newDirectoryUuid, element.getName(), element.getType(), userId)) {
             throw DirectoryException.createElementNameAlreadyExists(element.getName());
         }
     }
