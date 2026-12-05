@@ -1347,19 +1347,17 @@ class DirectoryTest {
         ElementAttributes newRootDirectory = retrieveInsertAndCheckRootDirectory("newDir", USER_ID);
         UUID uuidNewRootDirectory = newRootDirectory.getElementUuid();
 
-        // Insert a composite element referencing two study nodes, a network modification, and an unrelated directory element
+        // Insert a composite element referenced by several study nodes
         ElementAttributes subEltAttributes = toElementAttributes(UUID.randomUUID(), "compositeElement", TYPE_01, USER_ID, "descr compositeElement");
         insertAndCheckSubElementInRootDir(uuidNewRootDirectory, subEltAttributes);
         UUID elementUuid = subEltAttributes.getElementUuid();
 
         UUID studyNodeUuid1 = UUID.randomUUID();
         UUID studyNodeUuid2 = UUID.randomUUID();
-        UUID networkModificationUuid = UUID.randomUUID();
-        UUID directoryElementUuid = UUID.randomUUID();
+        UUID studyNodeUuid3 = UUID.randomUUID();
         addReference(elementUuid, studyNodeUuid1, ReferenceType.STUDY_NODE, uuidNewRootDirectory);
         addReference(elementUuid, studyNodeUuid2, ReferenceType.STUDY_NODE, uuidNewRootDirectory);
-        addReference(elementUuid, networkModificationUuid, ReferenceType.STUDY_NODE_NETWORK_MODIFICATION, uuidNewRootDirectory);
-        addReference(elementUuid, directoryElementUuid, ReferenceType.DIRECTORY_NETWORK_MODIFICATION, uuidNewRootDirectory);
+        addReference(elementUuid, studyNodeUuid3, ReferenceType.STUDY_NODE, uuidNewRootDirectory);
 
         Instant newModificationDate = Instant.now().truncatedTo(ChronoUnit.MICROS);
         String userMakingModification = "newUser";
@@ -1380,13 +1378,8 @@ class DirectoryTest {
         Map<ReferenceType, List<ReferenceAttributes>> referencesByType = objectMapper.readValue(message.getPayload(), new TypeReference<>() { });
         Set<UUID> notifiedStudyNodeUuids = referencesByType.get(ReferenceType.STUDY_NODE).stream()
             .map(ReferenceAttributes::getReferenceId).collect(Collectors.toSet());
-        Set<UUID> notifiedNetworkModificationUuids = referencesByType.get(ReferenceType.STUDY_NODE_NETWORK_MODIFICATION).stream()
-            .map(ReferenceAttributes::getReferenceId).collect(Collectors.toSet());
-        Set<UUID> notifiedDirectoryElementUuids = referencesByType.get(ReferenceType.DIRECTORY_NETWORK_MODIFICATION).stream()
-            .map(ReferenceAttributes::getReferenceId).collect(Collectors.toSet());
-        assertEquals(Set.of(directoryElementUuid), notifiedDirectoryElementUuids);
-        assertEquals(Set.of(studyNodeUuid1, studyNodeUuid2), notifiedStudyNodeUuids);
-        assertEquals(Set.of(networkModificationUuid), notifiedNetworkModificationUuids);
+        assertEquals(Set.of(ReferenceType.STUDY_NODE), referencesByType.keySet());
+        assertEquals(Set.of(studyNodeUuid1, studyNodeUuid2, studyNodeUuid3), notifiedStudyNodeUuids);
     }
 
     @Test
@@ -2677,12 +2670,12 @@ class DirectoryTest {
                 .andExpect(status().isOk());
         testNotificationDirectory(rootAttributes.getElementUuid(), NotificationType.UPDATE_DIRECTORY, userId);
 
-        // composite2 starts out referencing an existing network-modification composite
+        // composite2 starts out referenced by a modification nested in a composite of a study node
         ElementAttributes originModificationAttributes = directoryService.createElement(
                 DirectoryTestUtils.toElementAttributes(null, "originModification", "ELEMENT", userId), rootAttributes.getElementUuid(), userId, false);
         testNotificationDirectory(rootAttributes.getElementUuid(), NotificationType.UPDATE_DIRECTORY, userId);
         ReferenceContainer composite2ReferenceContainer = ReferenceContainer.builder().rootContainerId(UUID.randomUUID()).containerId(originModificationAttributes.getElementUuid()).build();
-        ReferenceAttributes composite2ReferenceAttributes = new ReferenceAttributes(UUID.randomUUID(), composite2ReferenceContainer, ReferenceType.STUDY_NODE_NETWORK_MODIFICATION);
+        ReferenceAttributes composite2ReferenceAttributes = new ReferenceAttributes(UUID.randomUUID(), composite2ReferenceContainer, ReferenceType.STUDY_NODE);
 
         mockMvc.perform(post(String.format("/v1/elements/%s/references", composite2Attributes.getElementUuid()))
                         .header("userId", userId)
@@ -2697,9 +2690,9 @@ class DirectoryTest {
         testNotificationDirectory(rootAttributes.getElementUuid(), NotificationType.UPDATE_DIRECTORY, userId);
         UUID targetModificationUuid = targetModificationAttributes.getElementUuid();
 
-        // composite1 reference moves from the study node to the network-modification composite
+        // composite1 reference moves to another study node
         ReferenceAttributes newComposite1ReferenceAttributes = new ReferenceAttributes(composite1ReferenceAttributes.getReferenceId(),
-            ReferenceContainer.builder().rootContainerId(UUID.randomUUID()).containerId(targetModificationUuid).build(), ReferenceType.STUDY_NODE_NETWORK_MODIFICATION);
+            ReferenceContainer.builder().rootContainerId(UUID.randomUUID()).containerId(targetModificationUuid).build(), ReferenceType.STUDY_NODE);
         mockMvc.perform(put(String.format("/v1/elements/%s/references", composite1Attributes.getElementUuid()))
                 .header("userId", userId)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -2723,7 +2716,7 @@ class DirectoryTest {
 
         // composite1 now references the network-modification composite
         assertEquals(1, updatedComposite1.getReferences().size());
-        assertEquals(ReferenceType.STUDY_NODE_NETWORK_MODIFICATION, updatedComposite1.getReferences().getFirst().getReferenceType());
+        assertEquals(ReferenceType.STUDY_NODE, updatedComposite1.getReferences().getFirst().getReferenceType());
         assertTrue(new MatcherJson<>(objectMapper, newComposite1ReferenceAttributes.getReferenceContainer()).matchesSafely(updatedComposite1.getReferences().getFirst().getReferenceContainer()));
         assertEquals(targetModificationUuid, updatedComposite1.getReferences().getFirst().getReferenceContainer().getContainerId());
 
