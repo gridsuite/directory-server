@@ -11,7 +11,7 @@ logging:
   level:
     org.springframework.orm.jpa: INFO
     org.springframework.transaction: INFO
-    org.hibernate.SQL: INFO
+    org.hibernate.SQL: DEBUG
     org.hibernate.orm.jdbc.bind: INFO
     net.ttddyy.dsproxy.listener.logging.SLF4JQueryLoggingListener: WARN
 

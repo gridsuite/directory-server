@@ -12,11 +12,9 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.gridsuite.directory.server.dto.*;
-import org.gridsuite.directory.server.dto.elasticsearch.DirectoryElementInfos;
 import org.gridsuite.directory.server.services.DirectoryRepositoryService;
 import org.gridsuite.directory.server.services.PermissionService;
 import org.gridsuite.directory.server.services.RoleService;
-import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -380,16 +378,6 @@ public class DirectoryController {
                                                     @PathVariable("type") String type) {
         HttpStatus status = repositoryService.isElementExists(directoryUuid, elementName, type) ? HttpStatus.OK : HttpStatus.NO_CONTENT;
         return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON).build();
-    }
-
-    @GetMapping(value = "/elements/indexation-infos", produces = MediaType.APPLICATION_JSON_VALUE)
-    @Operation(summary = "Search elements in elasticsearch")
-    @ApiResponses(value = {@ApiResponse(responseCode = "200", description = "List of elements found")})
-    public ResponseEntity<Page<DirectoryElementInfos>> searchElements(
-            @Parameter(description = "User input") @RequestParam(value = "userInput") String userInput,
-            @Parameter(description = "Current directory UUID") @RequestParam(value = "directoryUuid", required = false, defaultValue = "") String directoryUuid) {
-        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON)
-                .body(service.searchElements(userInput, directoryUuid));
     }
 
     @GetMapping(value = "/directories/uuid")

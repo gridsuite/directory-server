@@ -8,7 +8,6 @@ package org.gridsuite.directory.server;
 
 import lombok.NonNull;
 import org.gridsuite.directory.server.dto.*;
-import org.gridsuite.directory.server.dto.elasticsearch.DirectoryElementInfos;
 import org.gridsuite.directory.server.error.DirectoryException;
 import org.gridsuite.directory.server.repository.DirectoryElementEntity;
 import org.gridsuite.directory.server.repository.DirectoryElementRepository;
@@ -16,9 +15,6 @@ import org.gridsuite.directory.server.repository.ReferenceContainerEmbeddable;
 import org.gridsuite.directory.server.repository.ReferenceEmbeddable;
 import org.gridsuite.directory.server.services.*;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -55,21 +51,18 @@ public class DirectoryService {
     private final RoleService roleService;
 
     private final DirectoryElementRepository directoryElementRepository;
-    private final DirectoryElementInfosService directoryElementInfosService;
     private final TimerService timerService;
     private final PermissionService permissionService;
 
     public DirectoryService(DirectoryRepositoryService repositoryService,
                             NotificationService notificationService,
                             DirectoryElementRepository directoryElementRepository,
-                            DirectoryElementInfosService directoryElementInfosService,
                             TimerService timerService,
                             RoleService roleService,
                             PermissionService permissionService) {
         this.repositoryService = repositoryService;
         this.notificationService = notificationService;
         this.directoryElementRepository = directoryElementRepository;
-        this.directoryElementInfosService = directoryElementInfosService;
         this.timerService = timerService;
         this.roleService = roleService;
         this.permissionService = permissionService;
@@ -712,11 +705,6 @@ public class DirectoryService {
             ++i;
         }
         return nameCandidate(elementName, i);
-    }
-
-    public Page<DirectoryElementInfos> searchElements(@NonNull String userInput, String directoryUuid) {
-        Pageable pageRequest = PageRequest.of(0, ES_PAGE_MAX_SIZE);
-        return directoryElementInfosService.searchElements(userInput, directoryUuid, pageRequest);
     }
 
     public UUID getDirectoryUuidFromPath(List<String> directoryPath) {

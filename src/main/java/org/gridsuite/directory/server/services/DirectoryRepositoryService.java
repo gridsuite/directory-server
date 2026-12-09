@@ -8,8 +8,6 @@ package org.gridsuite.directory.server.services;
 
 import com.google.common.collect.Lists;
 import lombok.NonNull;
-import org.gridsuite.directory.server.dto.elasticsearch.DirectoryElementInfos;
-import org.gridsuite.directory.server.elasticsearch.DirectoryElementInfosRepository;
 import org.gridsuite.directory.server.repository.DirectoryElementEntity;
 import org.gridsuite.directory.server.repository.DirectoryElementRepository;
 import org.springframework.beans.factory.annotation.Value;
@@ -25,16 +23,13 @@ import static org.gridsuite.directory.server.DirectoryService.DIRECTORY;
 @Service
 public class DirectoryRepositoryService {
     private final DirectoryElementRepository directoryElementRepository;
-    private final DirectoryElementInfosRepository directoryElementInfosRepository;
 
     @Value("${spring.data.elasticsearch.partition-size:10000}")
     private int partitionSize;
 
     public DirectoryRepositoryService(
-            DirectoryElementRepository directoryElementRepository,
-            DirectoryElementInfosRepository directoryElementInfosRepository) {
+            DirectoryElementRepository directoryElementRepository) {
         this.directoryElementRepository = directoryElementRepository;
-        this.directoryElementInfosRepository = directoryElementInfosRepository;
     }
 
     public Optional<DirectoryElementEntity> getElementEntity(UUID elementUuid) {
@@ -78,12 +73,10 @@ public class DirectoryRepositoryService {
 
     public void deleteElement(UUID elementUuid) {
         directoryElementRepository.deleteById(elementUuid);
-        directoryElementInfosRepository.deleteById(elementUuid);
     }
 
     public void deleteElements(List<UUID> elementUuids) {
         directoryElementRepository.deleteAllById(elementUuids);
-        directoryElementInfosRepository.deleteAllById(elementUuids);
     }
 
     public boolean canRead(UUID id, String userId) {
@@ -105,7 +98,7 @@ public class DirectoryRepositoryService {
                 .orElse(null);
     }
 
-    public List<DirectoryElementEntity> findAllByIdIn(List<UUID> uuids) {
+    public List<DirectoryElementEntity>  findAllByIdIn(List<UUID> uuids) {
         return directoryElementRepository.findAllByIdIn(uuids);
     }
 
