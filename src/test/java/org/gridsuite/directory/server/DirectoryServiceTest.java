@@ -178,7 +178,8 @@ class DirectoryServiceTest {
 
         verify(notificationService, times(1)).emitDirectoryChanged(rootUuid, "root", "user1", null, true, NotificationType.ADD_DIRECTORY);
         verify(notificationService, times(1)).emitDirectoryChanged(root2Uuid, "root2", "user1", null, true, NotificationType.ADD_DIRECTORY);
-        verify(notificationService, times(1)).emitDirectoryChanged(List.of(new DirectoryInfos(rootUuid, true)), List.of("dir"), "user1", null, false, NotificationType.UPDATE_DIRECTORY);
+        // twice: "dir" created in root, then "dir" gaining "subDir"
+        verify(notificationService, times(2)).emitDirectoryChanged(List.of(new DirectoryInfos(rootUuid, true)), List.of("dir"), "user1", null, false, NotificationType.UPDATE_DIRECTORY);
         verify(notificationService, times(1)).emitDirectoryChanged(List.of(new DirectoryInfos(dirUuid, false)), List.of("subDir"), "user1", null, false, NotificationType.UPDATE_DIRECTORY);
 
         ElementAttributes elementAttributes1 = toElementAttributes(null, "element1", "TYPE1", "user1");
