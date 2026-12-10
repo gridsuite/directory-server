@@ -98,8 +98,8 @@ public class DirectoryService {
     }
 
     private ElementAttributes createElementWithNotif(ElementAttributes elementAttributes, UUID parentDirectoryUuid, String userId, boolean generateNewName) {
-        if (elementAttributes.getElementName().isBlank()) {
-            throw DirectoryException.of(DIRECTORY_ELEMENT_NAME_BLANK, "Element name must not be blank");
+        if (elementAttributes.getType().equals(DIRECTORY) && elementAttributes.getElementName().isBlank()) {
+            throw DirectoryException.of(DIRECTORY_ELEMENT_NAME_BLANK, "Directory name must not be blank");
         }
         assertDirectoryExist(parentDirectoryUuid);
         DirectoryElementEntity elementEntity = insertElement(elementAttributes, parentDirectoryUuid, userId, generateNewName);
@@ -246,7 +246,7 @@ public class DirectoryService {
                 } else {
                     //and then we create the rest of the path
                     parentDirectoryUuid = createElementWithNotif(
-                        toElementAttributes(UUID.randomUUID(), s, DIRECTORY, userId, 0L, null, now, now, userId, CREATED),
+                        toElementAttributes(UUID.randomUUID(), s, DIRECTORY, userId, 0L, null, now, now, userId, CREATED, true),
                         parentDirectoryUuid,
                         userId, false).getElementUuid();
                 }
@@ -286,10 +286,18 @@ public class DirectoryService {
             }
             // Need to load references for all descendents (no N+1 -> only one query)
             List<DirectoryElementEntity> descendents = directoryElementRepository.findAllWithReferencesByIdIn(descendentsUuids);
+            Boolean hasWritePermission = permissionService.hasWritePermission(userId, List.of(directoryUuid));
             return descendents
                 .stream()
                 .filter(e -> (types.isEmpty() || types.contains(e.getType())) && permissionService.hasReadPermissions(userId, List.of(e.getId())))
-                .map(ElementAttributes::toElementAttributesWithReferences)
+                .map(entity -> {
+                    if (entity.getType().equals(DIRECTORY)) {
+                        boolean subDirectoryHasWritePermission = permissionService.hasWritePermission(userId, List.of(entity.getId()));
+                        return ElementAttributes.toElementAttributesWithReferences(entity, subDirectoryHasWritePermission);
+                    } else {
+                        return ElementAttributes.toElementAttributesWithReferences(entity, hasWritePermission);
+                    }
+                })
                 .toList();
         } else {
             return getAllDirectoryElementsStream(directoryUuid, types, userId).toList();
@@ -302,12 +310,26 @@ public class DirectoryService {
     }
 
     private Stream<ElementAttributes> getAllDirectoryElementsStream(UUID directoryUuid, List<String> types, String userId) {
+        boolean hasWritePermission = directoryUuid != null && permissionService.hasWritePermission(userId, List.of(directoryUuid));
         List<DirectoryElementEntity> directoryElements = repositoryService.findAllByParentId(directoryUuid);
         Map<UUID, Long> subdirectoriesCountsMap = getSubDirectoriesCountsMap(types, directoryElements, userId);
         return directoryElements
             .stream()
-            .filter(e -> (e.getType().equals(DIRECTORY) || types.isEmpty() || types.contains(e.getType())) && permissionService.hasReadPermissions(userId, List.of(e.getId())))
-            .map(e -> toElementAttributesWithReferences(e, subdirectoriesCountsMap.getOrDefault(e.getId(), 0L)));
+            .filter(e -> (e.getType().equals(DIRECTORY) || types.isEmpty()
+                    || types.contains(e.getType())) && permissionService.hasReadPermissions(userId, List.of(e.getId())))
+            .map(e ->
+                    toElementAttributesWithPermission(e, subdirectoriesCountsMap.getOrDefault(e.getId(), 0L),
+                            hasWritePermission, userId));
+    }
+
+    private ElementAttributes toElementAttributesWithPermission(DirectoryElementEntity directoryElementEntity,
+                                                                Long subdirectoriesCounts, boolean initialWritePermission,
+                                                                String userId) {
+        boolean hasWritePermission = initialWritePermission;
+        if (DIRECTORY.equals(directoryElementEntity.getType())) {
+            hasWritePermission = permissionService.hasWritePermission(userId, List.of(directoryElementEntity.getId()));
+        }
+        return toElementAttributesWithReferences(directoryElementEntity, subdirectoriesCounts, hasWritePermission);
     }
 
     public List<ElementAttributes> getRootDirectories(List<String> types, String userId) {
@@ -319,7 +341,9 @@ public class DirectoryService {
         }
         Map<UUID, Long> subdirectoriesCountsMap = getSubDirectoriesCountsMap(types, directoryElements, userId);
         return directoryElements.stream()
-            .map(e -> toElementAttributes(e, subdirectoriesCountsMap.getOrDefault(e.getId(), 0L)))
+            .map(e ->
+                    toElementAttributes(e, subdirectoriesCountsMap.getOrDefault(e.getId(), 0L),
+                            permissionService.hasWritePermission(userId, List.of(e.getId()))))
             .toList();
     }
 
@@ -330,7 +354,8 @@ public class DirectoryService {
     public void updateElement(UUID elementUuid, ElementAttributes newElementAttributes, String userId) {
         DirectoryElementEntity directoryElement = getDirectoryElementEntity(elementUuid);
         if (!directoryElement.isAttributesUpdatable(newElementAttributes, userId) ||
-            !directoryElement.getName().equals(newElementAttributes.getElementName()) &&
+                // null name are allowed and may be duplicated (when the name is stored elsewhere like the network modifications)
+                directoryElement.getName() != null && newElementAttributes.getElementName() != null && !directoryElement.getName().equals(newElementAttributes.getElementName()) &&
                 directoryHasElementOfNameAndType(directoryElement.getParentId(), newElementAttributes.getElementName(), directoryElement.getType(), userId)) {
             throw DirectoryException.of(DIRECTORY_PERMISSION_DENIED,
                 "Update forbidden for element '%s': invalid permissions or duplicate name",
@@ -343,17 +368,19 @@ public class DirectoryService {
     }
 
     @Transactional
-    public void createElementReference(UUID elementUuid, ReferenceAttributes referenceAttributes, boolean recreate, String userId) {
+    public void createElementReferences(UUID elementUuid, List<ReferenceAttributes> referencesAttributes, boolean recreate, String userId) {
         DirectoryElementEntity directoryElementEntity = getDirectoryElementEntity(elementUuid);
-        Optional<ReferenceEmbeddable> reference = directoryElementEntity.getReference(referenceAttributes.getReferenceId());
-        if (reference.isPresent()) {
-            if (recreate) {
-                directoryElementEntity.removeReference(referenceAttributes.getReferenceId());
-            } else {
-                throw DirectoryException.of(DIRECTORY_REFERENCE_ALREADY_EXISTS, "Reference '%s' already exists for element '%s'", referenceAttributes.getReferenceId(), elementUuid);
+        for (ReferenceAttributes referenceAttributes : referencesAttributes) {
+            Optional<ReferenceEmbeddable> reference = directoryElementEntity.getReference(referenceAttributes.getReferenceId());
+            if (reference.isPresent()) {
+                if (recreate) {
+                    directoryElementEntity.removeReference(referenceAttributes.getReferenceId());
+                } else {
+                    throw DirectoryException.of(DIRECTORY_REFERENCE_ALREADY_EXISTS, "Reference '%s' already exists for element '%s'", referenceAttributes.getReferenceId(), elementUuid);
+                }
             }
+            directoryElementEntity.addReference(createReferenceEntity(referenceAttributes));
         }
-        directoryElementEntity.addReference(createReferenceEntity(referenceAttributes));
         notifyDirectoryHasChanged(directoryElementEntity.getParentId() == null ? elementUuid : directoryElementEntity.getParentId(), userId, directoryElementEntity.getName());
     }
 
@@ -370,19 +397,21 @@ public class DirectoryService {
     }
 
     @Transactional
-    public void updateElementReference(@NonNull UUID elementId, @NonNull UUID referenceId, @NonNull ReferenceAttributes referenceAttributes, String userId) {
+    public void updateElementReferences(@NonNull UUID elementId, @NonNull List<ReferenceAttributes> referencesAttributes, String userId) {
         DirectoryElementEntity directoryElementEntity = getDirectoryElementEntity(elementId);
-        ReferenceEmbeddable reference = directoryElementEntity.getReference(referenceId)
-            .orElseThrow(() -> DirectoryException.createElementNotFound(REFERENCE, referenceAttributes.getReferenceId()));
-        reference.setReferenceContainer(createReferencePathEntity(referenceAttributes.getReferenceContainer()));
-        reference.setReferenceType(referenceAttributes.getReferenceType().name());
+        referencesAttributes.forEach(referenceAttributes -> {
+            ReferenceEmbeddable reference = directoryElementEntity.getReference(referenceAttributes.getReferenceId())
+                .orElseThrow(() -> DirectoryException.createElementNotFound(REFERENCE, referenceAttributes.getReferenceId()));
+            reference.setReferenceContainer(createReferencePathEntity(referenceAttributes.getReferenceContainer()));
+            reference.setReferenceType(referenceAttributes.getReferenceType().name());
+        });
         notifyDirectoryHasChanged(directoryElementEntity.getParentId() == null ? elementId : directoryElementEntity.getParentId(), userId, directoryElementEntity.getName());
     }
 
     @Transactional
-    public void deleteElementReference(UUID elementUuid, UUID referenceUuid, String userId) {
+    public void deleteElementReferences(UUID elementUuid, List<UUID> referenceUuids, String userId) {
         DirectoryElementEntity directoryElementEntity = getDirectoryElementEntity(elementUuid);
-        directoryElementEntity.removeReference(referenceUuid);
+        referenceUuids.forEach(directoryElementEntity::removeReference);
         notifyDirectoryHasChanged(directoryElementEntity.getParentId() == null ? elementUuid : directoryElementEntity.getParentId(), userId, directoryElementEntity.getName());
     }
 
@@ -471,7 +500,7 @@ public class DirectoryService {
                 element.getId());
         }
 
-        if (directoryHasElementOfNameAndType(newDirectoryUuid, element.getName(), element.getType(), userId)) {
+        if (element.getName() != null && directoryHasElementOfNameAndType(newDirectoryUuid, element.getName(), element.getType(), userId)) {
             throw DirectoryException.createElementNameAlreadyExists(element.getName());
         }
     }
@@ -800,7 +829,12 @@ public class DirectoryService {
 
         String owner = getElement(directoryUuid).getOwner();
         permissionService.updateDirectoryPermissions(directoryUuid, permissions, owner);
-
+        UUID parentUuid = repositoryService.getParentUuid(directoryUuid);
+        // need to notified parent because if read permission is removed,
+        // content should be hidden from not permitted users
+        if (parentUuid != null) {
+            notifyDirectoryHasChanged(parentUuid, userId);
+        }
         notifyDirectoryHasChanged(directoryUuid, userId);
     }
 
