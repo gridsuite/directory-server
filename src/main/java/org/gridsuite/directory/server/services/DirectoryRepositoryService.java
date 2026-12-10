@@ -6,11 +6,10 @@
  */
 package org.gridsuite.directory.server.services;
 
-import com.google.common.collect.Lists;
 import lombok.NonNull;
+import org.gridsuite.directory.server.dto.elasticsearch.ElementIndexationInfos;
 import org.gridsuite.directory.server.repository.DirectoryElementEntity;
 import org.gridsuite.directory.server.repository.DirectoryElementRepository;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
@@ -23,13 +22,13 @@ import static org.gridsuite.directory.server.DirectoryService.DIRECTORY;
 @Service
 public class DirectoryRepositoryService {
     private final DirectoryElementRepository directoryElementRepository;
-
-    @Value("${spring.data.elasticsearch.partition-size:10000}")
-    private int partitionSize;
+    private final ElementIndexationService elementIndexationService;
 
     public DirectoryRepositoryService(
-            DirectoryElementRepository directoryElementRepository) {
+            DirectoryElementRepository directoryElementRepository,
+            ElementIndexationService elementIndexationService) {
         this.directoryElementRepository = directoryElementRepository;
+        this.elementIndexationService = elementIndexationService;
     }
 
     public Optional<DirectoryElementEntity> getElementEntity(UUID elementUuid) {
@@ -52,31 +51,20 @@ public class DirectoryRepositoryService {
         return !directoryElementRepository.findByNameAndParentIdAndType(elementName, parentDirectoryUuid, type).isEmpty();
     }
 
-    private void saveElementsInfos(List<DirectoryElementEntity> directoryElements) {
-        Map<UUID, List<DirectoryElementEntity>> pathsCache = new HashMap<>();
-        List<DirectoryElementInfos> directoryElementInfos = directoryElements.stream()
-                .map(directoryElementEntity -> directoryElementEntity.toDirectoryElementInfos(getPath(directoryElementEntity.getParentId(), pathsCache)))
-                .toList();
-        Lists.partition(directoryElementInfos, partitionSize)
-                .parallelStream()
-                .forEach(directoryElementInfosRepository::saveAll);
-    }
-
-    private DirectoryElementEntity saveElementInfos(DirectoryElementEntity elementEntity) {
-        directoryElementInfosRepository.save(elementEntity.toDirectoryElementInfos(getPath(elementEntity.getParentId())));
-        return elementEntity;
-    }
-
     public DirectoryElementEntity saveElement(DirectoryElementEntity elementEntity) {
-        return saveElementInfos(directoryElementRepository.save(elementEntity));
+        DirectoryElementEntity savedElement = directoryElementRepository.save(elementEntity);
+        reindexElements(List.of(savedElement));
+        return savedElement;
     }
 
     public void deleteElement(UUID elementUuid) {
         directoryElementRepository.deleteById(elementUuid);
+        elementIndexationService.deleteElements(List.of(elementUuid));
     }
 
     public void deleteElements(List<UUID> elementUuids) {
         directoryElementRepository.deleteAllById(elementUuids);
+        elementIndexationService.deleteElements(elementUuids);
     }
 
     public boolean canRead(UUID id, String userId) {
@@ -87,8 +75,15 @@ public class DirectoryRepositoryService {
         reindexElements(directoryElementRepository.findAll());
     }
 
+    /**
+     * publishes the directory data of the elements (with their current path) for indexation
+     */
     public void reindexElements(@NonNull List<DirectoryElementEntity> elementEntities) {
-        saveElementsInfos(elementEntities);
+        Map<UUID, List<DirectoryElementEntity>> pathsCache = new HashMap<>();
+        List<ElementIndexationInfos> elementsInfos = elementEntities.stream()
+                .map(elementEntity -> elementEntity.toElementIndexationInfos(getPath(elementEntity.getParentId(), pathsCache)))
+                .toList();
+        elementIndexationService.indexElements(elementsInfos);
     }
 
     public UUID getParentUuid(UUID elementUuid) {
@@ -98,7 +93,7 @@ public class DirectoryRepositoryService {
                 .orElse(null);
     }
 
-    public List<DirectoryElementEntity>  findAllByIdIn(List<UUID> uuids) {
+    public List<DirectoryElementEntity> findAllByIdIn(List<UUID> uuids) {
         return directoryElementRepository.findAllByIdIn(uuids);
     }
 

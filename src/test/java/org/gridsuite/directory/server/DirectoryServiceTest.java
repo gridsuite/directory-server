@@ -9,15 +9,14 @@ package org.gridsuite.directory.server;
 import org.gridsuite.directory.server.dto.DirectoryInfos;
 import org.gridsuite.directory.server.dto.ElementAttributes;
 import org.gridsuite.directory.server.dto.RootDirectoryAttributes;
-import org.gridsuite.directory.server.elasticsearch.DirectoryElementInfosRepository;
 import org.gridsuite.directory.server.error.DirectoryBusinessErrorCode;
 import org.gridsuite.directory.server.error.DirectoryException;
 import org.gridsuite.directory.server.repository.DirectoryElementEntity;
 import org.gridsuite.directory.server.repository.DirectoryElementRepository;
 import org.gridsuite.directory.server.services.DirectoryRepositoryService;
+import org.gridsuite.directory.server.services.ElementIndexationService;
 import org.gridsuite.directory.server.services.PermissionService;
 import org.gridsuite.directory.server.utils.DirectoryTestUtils;
-import org.gridsuite.directory.server.utils.elasticsearch.DisableElasticsearch;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -39,7 +38,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 @SpringBootTest
-@DisableElasticsearch
 class DirectoryServiceTest {
     public static final String TYPE_01 = "TYPE_01";
     public static final String TYPE_02 = "TYPE_02";
@@ -60,7 +58,7 @@ class DirectoryServiceTest {
     DirectoryRepositoryService directoryRepositoryService;
 
     @MockitoBean
-    DirectoryElementInfosRepository directoryElementInfosRepository;
+    ElementIndexationService elementIndexationService;
 
     @MockitoBean
     NotificationService notificationService;
@@ -114,7 +112,7 @@ class DirectoryServiceTest {
 
         // check elements are actually deleted
         verify(directoryElementRepository, times(1)).deleteAllById(elementExpectedToDeleteUuids);
-        verify(directoryElementInfosRepository, times(1)).deleteAllById(elementExpectedToDeleteUuids);
+        verify(elementIndexationService, times(1)).deleteElements(elementExpectedToDeleteUuids);
 
         // notifications should be sent for each deleted element
         verify(notificationService, times(1)).emitDeletedElement(element1.getId(), "user1");

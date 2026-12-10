@@ -42,7 +42,6 @@ public class DirectoryService {
     public static final String DIRECTORY = "DIRECTORY";
     public static final String ELEMENT = "ELEMENT";
     public static final String REFERENCE = "REFERENCE";
-    private static final int ES_PAGE_MAX_SIZE = 50;
     static final int MAX_RETRY = 3;
     static final int DELAY_RETRY = 50;
 
@@ -355,7 +354,13 @@ public class DirectoryService {
                 directoryElement.getId());
         }
 
+        String oldName = directoryElement.getName();
         DirectoryElementEntity elementEntity = repositoryService.saveElement(directoryElement.update(newElementAttributes));
+        // TODO : à vérifier
+        if (DIRECTORY.equals(elementEntity.getType()) && !Objects.equals(oldName, elementEntity.getName())) {
+            // the path of all the descendants of a renamed directory has changed
+            repositoryService.reindexElements(repositoryService.findAllDescendants(elementUuid));
+        }
 
         notifyDirectoryHasChanged(elementEntity.getParentId() == null ? elementUuid : elementEntity.getParentId(), userId, elementEntity.getName());
     }
@@ -416,6 +421,7 @@ public class DirectoryService {
         } else {
             elementToUpdate.updateModificationAttributes(lastModifiedBy, lastModificationDate);
         }
+        repositoryService.reindexElements(List.of(elementToUpdate));
         if (!elementToUpdate.getReferences().isEmpty()) {
             notifySharedElementHasChanged(elementToUpdate, onlyMetadata, lastModifiedBy);
         }

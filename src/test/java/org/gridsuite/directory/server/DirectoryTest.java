@@ -8,10 +8,7 @@ package org.gridsuite.directory.server;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.ObjectReader;
-import com.google.common.collect.Iterables;
 import com.jparams.verifier.tostring.ToStringVerifier;
 import com.vladmihalcea.sql.SQLStatementCountValidator;
 import lombok.SneakyThrows;
@@ -20,12 +17,10 @@ import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
-import org.apache.http.HttpHost;
-import org.elasticsearch.client.RestClient;
 import org.gridsuite.directory.server.dto.*;
 import org.gridsuite.directory.server.dto.ReferenceAttributes.ReferenceType;
-import org.gridsuite.directory.server.dto.elasticsearch.DirectoryElementInfos;
-import org.gridsuite.directory.server.elasticsearch.DirectoryElementInfosRepository;
+import org.gridsuite.directory.server.dto.elasticsearch.ElementIndexationInfos;
+import org.gridsuite.directory.server.dto.elasticsearch.ElementsIndexationUpdate;
 import org.gridsuite.directory.server.repository.DirectoryElementEntity;
 import org.gridsuite.directory.server.repository.DirectoryElementRepository;
 import org.gridsuite.directory.server.repository.PermissionId;
@@ -122,12 +117,10 @@ class DirectoryTest {
     private final String directoryUpdateDestination = "directory.update";
     private final String studyUpdateDestination = "study.update";
     private final String elementSharedUpdateDestination = "element.shared.update";
+    private final String elementsIndexationDestination = "directory.elements.indexation";
 
     private static final String GROUPS_SUFFIX = "/groups";
     private static final String EMPTY_GROUPS_JSON = "[]";
-
-    @Autowired
-    RestClient restClient;
 
     @Autowired
     ObjectMapper objectMapper;
@@ -137,9 +130,6 @@ class DirectoryTest {
 
     @Autowired
     private DirectoryElementRepository directoryElementRepository;
-
-    @Autowired
-    DirectoryElementInfosRepository directoryElementInfosRepository;
 
     @Autowired
     private OutputDestination output;
@@ -195,7 +185,6 @@ class DirectoryTest {
 
     private void cleanDB() {
         directoryElementRepository.deleteAll();
-        directoryElementInfosRepository.deleteAll();
         permissionRepository.deleteAll();
         SQLStatementCountValidator.reset();
     }
@@ -1536,22 +1525,6 @@ class DirectoryTest {
 
     @Test
     void testSupervision() throws Exception {
-        MvcResult mvcResult;
-        // Test get elasticsearch host
-        mvcResult = mockMvc.perform(get("/v1/supervision/elasticsearch-host"))
-            .andExpect(status().isOk())
-            .andReturn();
-
-        HttpHost elasticSearchHost = restClient.getNodes().get(0).getHost();
-        assertEquals(elasticSearchHost.getHostName() + ":" + elasticSearchHost.getPort(), mvcResult.getResponse().getContentAsString());
-
-        // Test get indexed elements index name
-        mvcResult = mockMvc.perform(get("/v1/supervision/elements/index-name"))
-            .andExpect(status().isOk())
-            .andReturn();
-
-        assertEquals("directory-elements", mvcResult.getResponse().getContentAsString());
-
         // create some elements here
         // Insert a public root directory user1
         UUID rootDirUuid = insertAndCheckRootDirectory("rootDir", "userId");
@@ -1574,31 +1547,16 @@ class DirectoryTest {
         });
         assertThat(elementAttributesReceived.get(0)).usingRecursiveComparison().ignoringFieldsOfTypes(Instant.class).isEqualTo(elementAttributes);
 
-        // Test get indexed elements counts
-        mvcResult = mockMvc.perform(get("/v1/supervision/elements/indexation-count"))
-            .andExpect(status().isOk())
-            .andReturn();
-
-        assertEquals(4, Long.parseLong(mvcResult.getResponse().getContentAsString()));
-
-        // Recreate the index
-        mockMvc.perform(post("/v1/supervision/elements/index"))
-                .andExpect(status().isOk());
-
-        mvcResult = mockMvc.perform(get("/v1/supervision/elements/indexation-count"))
-                .andExpect(status().isOk())
-                .andReturn();
-        assertEquals(0, Long.parseLong(mvcResult.getResponse().getContentAsString()));
-
-        // reindex
+        // reindex : all the elements are published in one message
+        output.clear();
         mockMvc.perform(post("/v1/supervision/elements/reindex"))
-            .andExpect(status().isOk())
-            .andReturn();
+            .andExpect(status().isOk());
 
-        mvcResult = mockMvc.perform(get("/v1/supervision/elements/indexation-count"))
-            .andExpect(status().isOk())
-            .andReturn();
-        assertEquals(4, Long.parseLong(mvcResult.getResponse().getContentAsString()));
+        ElementsIndexationUpdate indexationUpdate = receiveElementsIndexation();
+        assertEquals(List.of(), indexationUpdate.elementsUuidsToDelete());
+        assertEquals(Set.of(rootDirUuid, dirUuid, subdirectoryAttributes.getElementUuid(), elementAttributes.getElementUuid()),
+            indexationUpdate.elementsToIndex().stream().map(ElementIndexationInfos::id).collect(Collectors.toSet()));
+        assertNull(output.receive(TIMEOUT, elementsIndexationDestination));
     }
 
     private List<ElementAttributes> getPath(UUID elementUuid, String userId) throws Exception {
@@ -1833,12 +1791,7 @@ class DirectoryTest {
     }
 
     private void assertNbElementsInRepositories(int nbElements) {
-        assertNbElementsInRepositories(nbElements, nbElements);
-    }
-
-    private void assertNbElementsInRepositories(int nbEntities, int nbElementsInfos) {
-        assertEquals(nbEntities, directoryElementRepository.findAll().size());
-        assertEquals(nbElementsInfos, Iterables.size(directoryElementInfosRepository.findAll()));
+        assertEquals(nbElements, directoryElementRepository.findAll().size());
     }
 
     void assertRequestsCount(long select, long insert, long update, long delete) {
@@ -2064,73 +2017,6 @@ class DirectoryTest {
     }
 
     @Test
-    void testSearch() throws Exception {
-
-        //                          root (userId2)
-        //         /                          |               \
-        //       dir1 (userId1)      dir2 (userId2)          dir3 (userId3)
-        //        |                                                    |
-        //       dir4 (userId1)                                       dir5 (userId3)
-
-        ElementAttributes rootDirectory = retrieveInsertAndCheckRootDirectory("directory", USERID_2);
-        UUID rootDirectoryUuid = rootDirectory.getElementUuid();
-
-        UUID subDirUuid1 = UUID.randomUUID();
-        ElementAttributes subDirAttributes1 = toElementAttributes(subDirUuid1, "newSubDir1", DIRECTORY, USERID_1);
-
-        UUID subDirUuid2 = UUID.randomUUID();
-        ElementAttributes subDirAttributes2 = toElementAttributes(subDirUuid2, "newSubDir2", DIRECTORY, USERID_2);
-
-        UUID subDirUuid3 = UUID.randomUUID();
-        ElementAttributes subDirAttributes3 = toElementAttributes(subDirUuid3, "newSubDir3", DIRECTORY, USERID_3);
-
-        UUID subDirUuid4 = UUID.randomUUID();
-        ElementAttributes subDirAttributes4 = toElementAttributes(subDirUuid4, "newSubDir4", DIRECTORY, USERID_1);
-
-        UUID subDirUuid5 = UUID.randomUUID();
-        ElementAttributes subDirAttributes5 = toElementAttributes(subDirUuid5, "newSubDir5", DIRECTORY, USERID_3);
-
-        insertAndCheckSubElementInRootDir(rootDirectoryUuid, subDirAttributes1);
-        insertAndCheckSubElementInRootDir(rootDirectoryUuid, subDirAttributes2);
-        insertAndCheckSubElementInRootDir(rootDirectoryUuid, subDirAttributes3);
-        insertAndCheckSubElement(subDirUuid1, subDirAttributes4);
-        insertAndCheckSubElement(subDirUuid3, subDirAttributes5);
-
-        insertAndCheckSubElement(subDirUuid1, toElementAttributes(UUID.randomUUID(), RECOLLEMENT, TYPE_01, USERID_1, ""));
-
-        insertAndCheckSubElement(subDirUuid2, toElementAttributes(UUID.randomUUID(), RECOLLEMENT, TYPE_01, USERID_2, ""));
-
-        insertAndCheckSubElement(subDirUuid3, toElementAttributes(UUID.randomUUID(), RECOLLEMENT, TYPE_01, USERID_3, ""));
-
-        insertAndCheckSubElement(subDirUuid4, toElementAttributes(UUID.randomUUID(), RECOLLEMENT, TYPE_01, USERID_1, ""));
-
-        insertAndCheckSubElement(subDirUuid5, toElementAttributes(UUID.randomUUID(), RECOLLEMENT, TYPE_01, USERID_3, ""));
-
-        MvcResult mvcResult;
-
-        mvcResult = mockMvc
-                .perform(get("/v1/elements/indexation-infos?userInput={request}", "r").header(USER_ID, USERID_1))
-                .andExpectAll(status().isOk()).andReturn();
-        List<DirectoryElementInfos> result = mvcResultToList(mvcResult);
-        assertEquals(5, result.size());
-        output.clear();
-
-        mvcResult = mockMvc
-                .perform(get("/v1/elements/indexation-infos?userInput={request}", "r").header(USER_ID, USERID_2))
-                .andExpectAll(status().isOk()).andReturn();
-        result = mvcResultToList(mvcResult);
-        assertEquals(5, result.size());
-        output.clear();
-
-        mvcResult = mockMvc
-                .perform(get("/v1/elements/indexation-infos?userInput={request}", "r").header(USER_ID, USERID_3))
-                .andExpectAll(status().isOk()).andReturn();
-        result = mvcResultToList(mvcResult);
-        assertEquals(5, result.size());
-        output.clear();
-    }
-
-    @Test
     void testElementsAccessibilityOk() throws Exception {
         checkRootDirectoriesList("userId", List.of());
         // Insert a root directory
@@ -2167,6 +2053,105 @@ class DirectoryTest {
         mockMvc
                 .perform(get("/v1/elements/authorized?accessType=WRITE&ids={ids}&targetDirectoryUuid", subDirAttributes.getElementUuid()).header(USER_ID, USERID_1))
                 .andExpectAll(status().isForbidden()).andReturn();
+    }
+
+    @Test
+    void testElementsIndexation() throws Exception {
+        // each created element is published with the path of its parent directories
+        UUID rootDirUuid = insertAndCheckRootDirectory("rootDir", USER_ID);
+        ElementIndexationInfos rootDirInfos = receiveOnlyIndexedElement();
+        assertEquals(new ElementIndexationInfos(rootDirUuid, "rootDir", rootDirUuid, DIRECTORY, USER_ID, rootDirInfos.lastModificationDate(), List.of(), List.of()),
+            rootDirInfos);
+
+        UUID dirUuid = UUID.randomUUID();
+        insertAndCheckSubElementInRootDir(rootDirUuid, toElementAttributes(dirUuid, "dir", DIRECTORY, USER_ID));
+        assertIndexedElementsPaths(Map.of(dirUuid, List.of("rootDir")));
+
+        ElementAttributes element = toElementAttributes(UUID.randomUUID(), "element", TYPE_01, USER_ID);
+        insertAndCheckSubElement(dirUuid, element);
+        ElementIndexationInfos elementInfos = receiveOnlyIndexedElement();
+        assertEquals(new ElementIndexationInfos(element.getElementUuid(), "element", dirUuid, TYPE_01, USER_ID, elementInfos.lastModificationDate(),
+            List.of(rootDirUuid, dirUuid), List.of("rootDir", "dir")), elementInfos);
+
+        UUID otherDirUuid = UUID.randomUUID();
+        insertAndCheckSubElementInRootDir(rootDirUuid, toElementAttributes(otherDirUuid, "otherDir", DIRECTORY, USER_ID));
+        assertIndexedElementsPaths(Map.of(otherDirUuid, List.of("rootDir")));
+
+        // renaming a directory changes the path of its descendants
+        renameElement(dirUuid, rootDirUuid, USER_ID, "renamedDir", true);
+        assertIndexedElementsPaths(Map.of(dirUuid, List.of("rootDir")));
+        assertIndexedElementsPaths(Map.of(element.getElementUuid(), List.of("rootDir", "renamedDir")));
+        assertNull(output.receive(TIMEOUT, elementsIndexationDestination));
+
+        // moving a directory : the directory and its descendants are published in one message once the transaction is committed
+        mockMvc.perform(put("/v1/elements?targetDirectoryUuid=" + otherDirUuid)
+                .header("userId", USER_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(List.of(dirUuid))))
+            .andExpect(status().isOk());
+        assertIndexedElementsPaths(Map.of(
+            dirUuid, List.of("rootDir", "otherDir"),
+            element.getElementUuid(), List.of("rootDir", "otherDir", "renamedDir")));
+        assertNull(output.receive(TIMEOUT, elementsIndexationDestination));
+        output.clear();
+
+        // a failed move is rolled back : nothing is published even if some elements were moved before the failure
+        ElementAttributes elementToMove = toElementAttributes(UUID.randomUUID(), "elementToMove", TYPE_01, USER_ID);
+        insertAndCheckSubElementInRootDir(rootDirUuid, elementToMove);
+        ElementAttributes conflictingElement = toElementAttributes(UUID.randomUUID(), "conflictingName", TYPE_01, USER_ID);
+        insertAndCheckSubElementInRootDir(rootDirUuid, conflictingElement);
+        insertAndCheckSubElement(otherDirUuid, toElementAttributes(UUID.randomUUID(), "conflictingName", TYPE_01, USER_ID));
+        output.clear();
+        mockMvc.perform(put("/v1/elements?targetDirectoryUuid=" + otherDirUuid)
+                .header("userId", USER_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(List.of(elementToMove.getElementUuid(), conflictingElement.getElementUuid()))))
+            .andExpect(status().is4xxClientError());
+        assertNull(output.receive(TIMEOUT, elementsIndexationDestination));
+        assertEquals(rootDirUuid, directoryElementRepository.findById(elementToMove.getElementUuid()).orElseThrow().getParentId());
+
+        // a metadata update notification (ex : a modification renamed in the network-modification-server) republishes the element,
+        // so that the indexation consumer can override its directory data
+        input.send(MessageBuilder.withPayload("")
+            .setHeader(HEADER_MODIFIED_BY, USER_ID)
+            .setHeader(HEADER_ELEMENT_UUID, element.getElementUuid().toString())
+            .setHeader(HEADER_ONLY_METADATA, true)
+            .build(), elementUpdateDestination);
+        assertIndexedElementsPaths(Map.of(element.getElementUuid(), List.of("rootDir", "otherDir", "renamedDir")));
+        output.clear();
+
+        // deleting a directory removes it and all its descendants from the index, in one message
+        mockMvc.perform(delete("/v1/elements/" + otherDirUuid).header("userId", USER_ID))
+            .andExpect(status().isOk());
+        ElementsIndexationUpdate deletion = receiveElementsIndexation();
+        assertEquals(List.of(), deletion.elementsToIndex());
+        assertEquals(4, deletion.elementsUuidsToDelete().size());
+        assertTrue(deletion.elementsUuidsToDelete().containsAll(List.of(otherDirUuid, dirUuid, element.getElementUuid())));
+        assertNull(output.receive(TIMEOUT, elementsIndexationDestination));
+        output.clear();
+    }
+
+    private ElementsIndexationUpdate receiveElementsIndexation() throws Exception {
+        Message<byte[]> message = output.receive(TIMEOUT, elementsIndexationDestination);
+        assertNotNull(message, "an indexation message should have been sent");
+        return objectMapper.readValue(message.getPayload(), ElementsIndexationUpdate.class);
+    }
+
+    private ElementIndexationInfos receiveOnlyIndexedElement() throws Exception {
+        ElementsIndexationUpdate indexationUpdate = receiveElementsIndexation();
+        assertEquals(List.of(), indexationUpdate.elementsUuidsToDelete());
+        assertEquals(1, indexationUpdate.elementsToIndex().size());
+        return indexationUpdate.elementsToIndex().getFirst();
+    }
+
+    /**
+     * checks that the next indexation message contains exactly the given elements, with the given path names
+     */
+    private void assertIndexedElementsPaths(Map<UUID, List<String>> expectedPathNamesByUuid) throws Exception {
+        ElementsIndexationUpdate indexationUpdate = receiveElementsIndexation();
+        assertEquals(List.of(), indexationUpdate.elementsUuidsToDelete());
+        assertEquals(expectedPathNamesByUuid, indexationUpdate.elementsToIndex().stream()
+            .collect(Collectors.toMap(ElementIndexationInfos::id, ElementIndexationInfos::pathName)));
     }
 
     private void assertQueuesEmptyThenClear(List<String> destinations) {
@@ -2319,12 +2304,6 @@ class DirectoryTest {
         resultUuid = objectMapper.readValue(mvcResult.getResponse().getContentAsString(), UUID.class);
         assertEquals(subDirAttributes8.getElementUuid(), resultUuid);
         output.clear();
-    }
-
-    private <T> List<T> mvcResultToList(MvcResult mvcResult) throws Exception {
-        JsonNode resultJson = objectMapper.readTree(mvcResult.getResponse().getContentAsString());
-        ObjectReader resultReader = objectMapper.readerFor(new TypeReference<>() { });
-        return resultReader.readValue(resultJson.get("content"));
     }
 
     @Test

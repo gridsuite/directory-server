@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.SneakyThrows;
 import org.gridsuite.directory.server.dto.DirectoryInfos;
 import org.gridsuite.directory.server.dto.ReferenceAttributes;
+import org.gridsuite.directory.server.dto.elasticsearch.ElementsIndexationUpdate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -62,6 +63,14 @@ public class NotificationService {
     private void sendUpdateMessage(Message<String> message) {
         MESSAGE_OUTPUT_LOGGER.debug("Sending message : {}", message);
         directoryUpdatePublisher.send("publishDirectoryUpdate-out-0", message);
+    }
+
+    @SneakyThrows
+    public void emitElementsIndexation(ElementsIndexationUpdate elementsIndexationUpdate) {
+        Message<String> message = MessageBuilder.withPayload(mapper.writeValueAsString(elementsIndexationUpdate)).build();
+        MESSAGE_OUTPUT_LOGGER.debug("Sending indexation message : {} elements to index, {} elements to delete",
+            elementsIndexationUpdate.elementsToIndex().size(), elementsIndexationUpdate.elementsUuidsToDelete().size());
+        directoryUpdatePublisher.send("publishElementsIndexation-out-0", message);
     }
 
     private void sendSharedElementUpdateMessage(Message<Map<ReferenceAttributes.ReferenceType, List<ReferenceAttributes>>> message) {

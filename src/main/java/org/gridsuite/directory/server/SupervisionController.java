@@ -10,10 +10,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import org.apache.http.HttpHost;
-import org.elasticsearch.client.RestClient;
 import org.gridsuite.directory.server.dto.ElementAttributes;
-import org.gridsuite.directory.server.services.DirectoryElementInfosService;
 import org.gridsuite.directory.server.services.SupervisionService;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -32,14 +29,8 @@ import java.util.UUID;
 public class SupervisionController {
     private final SupervisionService service;
 
-    private final DirectoryElementInfosService directoryElementInfosService;
-
-    private final RestClient restClient;
-
-    public SupervisionController(SupervisionService service, DirectoryElementInfosService directoryElementInfosService, RestClient restClient) {
+    public SupervisionController(SupervisionService service) {
         this.service = service;
-        this.directoryElementInfosService = directoryElementInfosService;
-        this.restClient = restClient;
     }
 
     @DeleteMapping(value = "/elements")
@@ -67,45 +58,9 @@ public class SupervisionController {
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(service.getUnmodifiedElementsByType(elementType, duration));
     }
 
-    @GetMapping(value = "/elasticsearch-host")
-    @Operation(summary = "get the elasticsearch address")
-    @ApiResponses(value = {@ApiResponse(responseCode = "200", description = "the elasticsearch address")})
-    public ResponseEntity<String> getElasticsearchHost() {
-        HttpHost elasticSearchHost = restClient.getNodes().get(0).getHost();
-        String host = elasticSearchHost.getHostName()
-            + ":"
-            + elasticSearchHost.getPort();
-        return ResponseEntity.ok().contentType(MediaType.TEXT_PLAIN).body(host);
-    }
-
-    @GetMapping(value = "/elements/index-name")
-    @Operation(summary = "get the indexed directory elements index name")
-    @ApiResponses(value = {@ApiResponse(responseCode = "200", description = "Indexed directory elements index name")})
-    public ResponseEntity<String> getIndexedDirectoryElementsIndexName() {
-        return ResponseEntity.ok().contentType(MediaType.TEXT_PLAIN).body(directoryElementInfosService.getDirectoryElementsIndexName());
-    }
-
-    @GetMapping(value = "/elements/indexation-count")
-    @Operation(summary = "get indexed directory elements count")
-    @ApiResponses(value = {@ApiResponse(responseCode = "200", description = "Indexed directory elements count")})
-    public ResponseEntity<String> getIndexedDirectoryElementsCount() {
-        return ResponseEntity.ok().contentType(MediaType.TEXT_PLAIN).body(Long.toString(service.getIndexedDirectoryElementsCount()));
-    }
-
-    @PostMapping(value = "/elements/index")
-    @Operation(summary = "Recreate Elasticsearch index")
-    @ApiResponses(value = {
-        @ApiResponse(responseCode = "200", description = "Elasticsearch index recreated successfully"),
-        @ApiResponse(responseCode = "500", description = "Failed to recreate Elasticsearch index")
-    })
-    public ResponseEntity<Void> recreateESIndex() {
-        service.recreateIndex();
-        return ResponseEntity.ok().build();
-    }
-
     @PostMapping(value = "/elements/reindex")
-    @Operation(summary = "reindex all elements")
-    @ApiResponse(responseCode = "200", description = "Elements reindexed")
+    @Operation(summary = "publish all elements for their reindexation")
+    @ApiResponse(responseCode = "200", description = "Elements published for reindexation")
     public ResponseEntity<Void> reindexElements() {
         service.reindexElements();
         return ResponseEntity.ok().build();

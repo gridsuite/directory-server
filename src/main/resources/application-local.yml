@@ -6,12 +6,6 @@ server :
 spring:
   rabbitmq:
     addresses: localhost
-  elasticsearch:
-    uris:
-      - http://localhost:9200
-  ## to fill if authentication is needed
-  # username:
-  # password:
 
 powsybl-ws:
   database:
