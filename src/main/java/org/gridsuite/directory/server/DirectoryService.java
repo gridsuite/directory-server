@@ -110,7 +110,8 @@ public class DirectoryService {
         }
 
         // Here we know that parentDirectoryUuid can't be null
-        notifyDirectoryHasChanged(parentDirectoryUuid, userId, elementEntity.getName());if (DIRECTORY.equals(elementAttributes.getType())) {
+        notifyDirectoryHasChanged(parentDirectoryUuid, userId, elementEntity.getName());
+        if (DIRECTORY.equals(elementAttributes.getType())) {
             notifySubdirectoriesHaveChanged(parentDirectoryUuid, userId);
         }
 
