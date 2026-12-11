@@ -1,0 +1,12 @@
+<?xml version="1.1" encoding="UTF-8" standalone="no"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+    <!-- STUDY_NODE_NETWORK_MODIFICATION is no longer a reference type: the sharing links of the modification-references nested
+         in a composite are now STUDY_NODE ones. The old links are deleted here, at startup, before the code which can no longer
+         read them; right after the deployment, admin-tools recreate_composite_network-modifications_sharing_links.py recreates
+         them as STUDY_NODE ones. Orphan links are not recreated -->
+    <changeSet author="souissimai" id="1796140800000-1">
+        <delete tableName="reference">
+            <where>reference_type = 'STUDY_NODE_NETWORK_MODIFICATION'</where>
+        </delete>
+    </changeSet>
+</databaseChangeLog>
