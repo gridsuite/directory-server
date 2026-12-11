@@ -671,6 +671,14 @@ class DirectoryTest {
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
         assertEquals(isMovingDirectoryRoot, headers.get(HEADER_IS_DIRECTORY_MOVING));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
+
+        if (parentDirectoryUuid == null) {
+            // the moved root directory is no longer a root: the roots list changed
+            testNotificationDirectory(directoryUuid, NotificationType.UPDATE_ROOT_DIRECTORY, "Doe");
+        } else {
+            testSubdirectoriesChangedNotification(parentDirectoryUuid, "Doe");
+        }
+        testSubdirectoriesChangedNotification(targetDirectoryUuid, "Doe");
     }
 
     @Test
@@ -792,6 +800,10 @@ class DirectoryTest {
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
         assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
+
+        // the moved root directory is no longer a root: the roots list changed
+        testNotificationDirectory(rootDir10Uuid, NotificationType.UPDATE_ROOT_DIRECTORY, "Doe");
+        testSubdirectoriesChangedNotification(rootDir20Uuid, "Doe");
 
         assertNbElementsInRepositories(3);
     }
@@ -1762,6 +1774,10 @@ class DirectoryTest {
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
         assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
+
+        if (DIRECTORY.equals(subElementAttributes.getType())) {
+            testSubdirectoriesChangedNotification(parentDirectoryUUid, subElementAttributes.getOwner());
+        }
     }
 
     private void insertAndCheckSubElementInRootDir(UUID parentDirectoryUUid, ElementAttributes subElementAttributes) throws Exception {
@@ -1802,7 +1818,11 @@ class DirectoryTest {
         assertEquals(notifiedDirectoryIsRoot, srcDirectoryInfos.isRoot());
         assertEquals(userId, headers.get(HEADER_USER_ID));
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
-        assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
+        // a renamed root directory is notified itself, as a root update; a renamed element through its directory
+        NotificationType expectedNotificationType = elementUuidToRename.equals(elementUuidHeader)
+            ? NotificationType.UPDATE_ROOT_DIRECTORY
+            : NotificationType.UPDATE_DIRECTORY;
+        assertEquals(expectedNotificationType, headers.get(HEADER_NOTIFICATION_TYPE));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
     }
 
@@ -1892,6 +1912,9 @@ class DirectoryTest {
     }
 
     private void deleteElement(UUID elementUuidToBeDeleted, UUID elementUuidHeader, String userId, boolean isRoot, boolean notifiedDirectoryIsRoot, int numberOfElements) throws Exception {
+        boolean isSubdirectory = !isRoot && directoryElementRepository.findById(elementUuidToBeDeleted)
+            .map(element -> DIRECTORY.equals(element.getType()))
+            .orElse(false);
         mockMvc.perform(delete("/v1/elements/" + elementUuidToBeDeleted)
                 .header("userId", userId))
                         .andExpect(status().isOk());
@@ -1928,6 +1951,10 @@ class DirectoryTest {
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
         assertEquals(isRoot ? NotificationType.DELETE_DIRECTORY : NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
+
+        if (isSubdirectory) {
+            testSubdirectoriesChangedNotification(elementUuidHeader, userId);
+        }
     }
 
     private void checkRootDirectoryExists(String rootDirectoryName) throws Exception {
@@ -2655,6 +2682,16 @@ class DirectoryTest {
             directoriesInfos.forEach(directoryInfos -> notifiedDirectoryUuids.add(directoryInfos.uuid()));
         }
         assertEquals(expectedDirectoryUuids, notifiedDirectoryUuids);
+    }
+
+    // A directory which gained or lost a subdirectory is notified as a changed element: through its parent, or itself if it's a root
+    private void testSubdirectoriesChangedNotification(UUID directoryUuid, String userId) throws JsonProcessingException {
+        UUID parentUuid = directoryElementRepository.findById(directoryUuid).orElseThrow().getParentId();
+        if (parentUuid == null) {
+            testNotificationDirectory(directoryUuid, NotificationType.UPDATE_ROOT_DIRECTORY, userId);
+        } else {
+            testNotificationDirectory(parentUuid, NotificationType.UPDATE_DIRECTORY, userId);
+        }
     }
 
     private void testNotificationDirectory(UUID directoryUuid, NotificationType notificationType, String userId) throws JsonProcessingException {

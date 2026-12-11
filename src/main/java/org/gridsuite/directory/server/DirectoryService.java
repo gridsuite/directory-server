@@ -111,6 +111,9 @@ public class DirectoryService {
 
         // Here we know that parentDirectoryUuid can't be null
         notifyDirectoryHasChanged(parentDirectoryUuid, userId, elementEntity.getName());
+        if (DIRECTORY.equals(elementAttributes.getType())) {
+            notifySubdirectoriesHaveChanged(parentDirectoryUuid, userId);
+        }
 
         return toElementAttributesWithReferences(elementEntity);
     }
@@ -134,6 +137,9 @@ public class DirectoryService {
 
         // Here we know that parentDirectoryUuid can't be null
         notifyDirectoryHasChanged(parentDirectoryUuid, userId, elementEntity.getName());
+        if (DIRECTORY.equals(elementType)) {
+            notifySubdirectoriesHaveChanged(parentDirectoryUuid, userId);
+        }
 
         return toElementAttributes(elementEntity);
     }
@@ -364,7 +370,7 @@ public class DirectoryService {
 
         DirectoryElementEntity elementEntity = repositoryService.saveElement(directoryElement.update(newElementAttributes));
 
-        notifyDirectoryHasChanged(elementEntity.getParentId() == null ? elementUuid : elementEntity.getParentId(), userId, elementEntity.getName());
+        notifyElementHasChanged(elementEntity, userId);
     }
 
     @Transactional
@@ -381,7 +387,7 @@ public class DirectoryService {
             }
             directoryElementEntity.addReference(createReferenceEntity(referenceAttributes));
         }
-        notifyDirectoryHasChanged(directoryElementEntity.getParentId() == null ? elementUuid : directoryElementEntity.getParentId(), userId, directoryElementEntity.getName());
+        notifyElementHasChanged(directoryElementEntity, userId);
     }
 
     private ReferenceEmbeddable createReferenceEntity(ReferenceAttributes referenceAttributes) {
@@ -405,21 +411,21 @@ public class DirectoryService {
             reference.setReferenceContainer(createReferencePathEntity(referenceAttributes.getReferenceContainer()));
             reference.setReferenceType(referenceAttributes.getReferenceType().name());
         });
-        notifyDirectoryHasChanged(directoryElementEntity.getParentId() == null ? elementId : directoryElementEntity.getParentId(), userId, directoryElementEntity.getName());
+        notifyElementHasChanged(directoryElementEntity, userId);
     }
 
     @Transactional
     public void deleteElementReferences(UUID elementUuid, List<UUID> referenceUuids, String userId) {
         DirectoryElementEntity directoryElementEntity = getDirectoryElementEntity(elementUuid);
         referenceUuids.forEach(directoryElementEntity::removeReference);
-        notifyDirectoryHasChanged(directoryElementEntity.getParentId() == null ? elementUuid : directoryElementEntity.getParentId(), userId, directoryElementEntity.getName());
+        notifyElementHasChanged(directoryElementEntity, userId);
     }
 
     @Transactional
     public void elementUpdatedNotification(UUID elementUuid, Instant lastModificationDate, String lastModifiedBy, boolean onlyMetadata) {
         DirectoryElementEntity elementToUpdate = getDirectoryElementEntity(elementUuid);
         if (onlyMetadata) {
-            notifyDirectoryHasChanged(elementToUpdate.getParentId() == null ? elementUuid : elementToUpdate.getParentId(), lastModifiedBy, elementToUpdate.getName());
+            notifyElementHasChanged(elementToUpdate, lastModifiedBy);
         } else {
             elementToUpdate.updateModificationAttributes(lastModifiedBy, lastModificationDate);
         }
@@ -435,7 +441,7 @@ public class DirectoryService {
         }
     }
 
-    private record MovedElement(UUID parentDirectoryUuid, String elementName, boolean isDirectory, boolean isRoot) { }
+    private record MovedElement(UUID elementUuid, UUID parentDirectoryUuid, String elementName, boolean isDirectory, boolean isRoot) { }
 
     @Transactional
     public void moveElementsDirectory(List<UUID> elementsUuids, UUID newDirectoryUuid, String userId) {
@@ -465,6 +471,18 @@ public class DirectoryService {
             }
             notifyDirectoryHasChanged(key, newDirectoryUuid, movedElementsByParentDirectoryUuid.get(key), userId, isDirectory, isRoot);
         });
+
+        // a moved root directory is no longer a root: the roots list changed
+        movedElements.stream()
+            .filter(e -> e.isDirectory() && e.parentDirectoryUuid() == null)
+            .forEach(e -> notifyRootDirectoryUpdated(e.elementUuid(), userId, e.elementName()));
+
+        List<MovedElement> movedDirectories = movedElements.stream().filter(MovedElement::isDirectory).toList();
+        if (!movedDirectories.isEmpty()) {
+            Stream.concat(movedDirectories.stream().map(MovedElement::parentDirectoryUuid).filter(Objects::nonNull), Stream.of(newDirectoryUuid))
+                .distinct()
+                .forEach(directoryUuid -> notifySubdirectoriesHaveChanged(directoryUuid, userId));
+        }
     }
 
     private MovedElement moveElementDirectory(DirectoryElementEntity element, UUID newDirectoryUuid, String userId) {
@@ -489,7 +507,7 @@ public class DirectoryService {
         repositoryService.reindexElements(descendents);
 
         //Add to notification map
-        return new MovedElement(oldParentDirectoryUuid, element.getName(), isDirectory, isRoot);
+        return new MovedElement(element.getId(), oldParentDirectoryUuid, element.getName(), isDirectory, isRoot);
 
     }
 
@@ -542,6 +560,9 @@ public class DirectoryService {
             notifyRootDirectoryDeleted(elementUuid, userId, elementAttributes.getElementName());
         } else {
             notifyDirectoryHasChanged(parentUuid, userId, elementAttributes.getElementName());
+            if (DIRECTORY.equals(elementAttributes.getType())) {
+                notifySubdirectoriesHaveChanged(parentUuid, userId);
+            }
         }
     }
 
@@ -695,10 +716,7 @@ public class DirectoryService {
         NotificationType notification = NotificationType.valueOf(notificationName.toUpperCase());
 
         if (notification == NotificationType.UPDATE_DIRECTORY) {
-            ElementAttributes elementAttributes = getElement(elementUuid);
-            UUID parentUuid = repositoryService.getParentUuid(elementUuid);
-
-            notifyDirectoryHasChanged(parentUuid != null ? parentUuid : elementUuid, userId, elementAttributes.getElementName());
+            notifyElementHasChanged(getDirectoryElementEntity(elementUuid), userId);
         } else {
             throw new IllegalArgumentException(String.format("The notification type '%s' is unknown", notification.name()));
         }
@@ -740,6 +758,25 @@ public class DirectoryService {
             }
         }
         return parentDirectoryUuid;
+    }
+
+    // An element changed: its parent directory content changed (UPDATE_DIRECTORY).
+    // A root directory has no parent: the root itself is notified (UPDATE_ROOT_DIRECTORY), as the roots list changed.
+    private void notifyElementHasChanged(DirectoryElementEntity element, String userId) {
+        if (element.getParentId() == null) {
+            notifyRootDirectoryUpdated(element.getId(), userId, element.getName());
+        } else {
+            notifyDirectoryHasChanged(element.getParentId(), userId, element.getName());
+        }
+    }
+
+    // A directory gained or lost a subdirectory: its subdirectories count, one of its own attributes, changed.
+    private void notifySubdirectoriesHaveChanged(UUID directoryUuid, String userId) {
+        notifyElementHasChanged(getDirectoryElementEntity(directoryUuid), userId);
+    }
+
+    private void notifyRootDirectoryUpdated(UUID rootDirectoryUuid, String userId, String elementName) {
+        notificationService.emitDirectoryChanged(rootDirectoryUuid, elementName, userId, null, true, NotificationType.UPDATE_ROOT_DIRECTORY);
     }
 
     // Everytime we make a change inside a directory, we must send a notification
@@ -838,12 +875,9 @@ public class DirectoryService {
 
         String owner = getElement(directoryUuid).getOwner();
         permissionService.updateDirectoryPermissions(directoryUuid, permissions, owner);
-        UUID parentUuid = repositoryService.getParentUuid(directoryUuid);
-        // need to notified parent because if read permission is removed,
-        // content should be hidden from not permitted users
-        if (parentUuid != null) {
-            notifyDirectoryHasChanged(parentUuid, userId);
-        }
+        // the directory is notified as a changed element (through its parent, or itself if it's a root),
+        // because if read permission is removed, it should be hidden from not permitted users
+        notifyElementHasChanged(getDirectoryElementEntity(directoryUuid), userId);
         notifyDirectoryHasChanged(directoryUuid, userId);
     }
 
