@@ -254,6 +254,21 @@ class DirectoryServiceTest {
     }
 
     @Test
+    void testSetDirectoryPermissionsNotifiesParentAndDirectory() {
+        UUID rootUuid = directoryService.createRootDirectory(new RootDirectoryAttributes("root", "user1", null, null, null, null), "user1")
+                .getElementUuid();
+        UUID directoryUuid = directoryService.createElement(toElementAttributes(null, "dir", DIRECTORY, "user1"), rootUuid, "user1", false)
+                .getElementUuid();
+        reset(notificationService);
+
+        directoryService.setDirectoryPermissions(directoryUuid, List.of(), "user1");
+
+        verify(notificationService).emitDirectoryChanged(List.of(new DirectoryInfos(rootUuid, true)), null, "user1", null, false, NotificationType.UPDATE_DIRECTORY);
+        verify(notificationService).emitDirectoryChanged(List.of(new DirectoryInfos(directoryUuid, false)), null, "user1", null, false, NotificationType.UPDATE_DIRECTORY);
+        verifyNoMoreInteractions(notificationService);
+    }
+
+    @Test
     void testCreateExistingElementNotification() {
         ElementAttributes rootAttributes = directoryService.createRootDirectory(new RootDirectoryAttributes("root", "user1", null, null, null, null), "user1");
         UUID rootUuid = rootAttributes.getElementUuid();

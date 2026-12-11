@@ -801,6 +801,11 @@ public class DirectoryService {
         String owner = getElement(directoryUuid).getOwner();
         permissionService.updateDirectoryPermissions(directoryUuid, permissions, owner);
 
+        UUID parentUuid = repositoryService.getParentUuid(directoryUuid);
+        if (parentUuid != null) {
+            // Permission changes can alter which children are visible in the parent directory.
+            notifyDirectoryHasChanged(parentUuid, userId);
+        }
         notifyDirectoryHasChanged(directoryUuid, userId);
     }
 
