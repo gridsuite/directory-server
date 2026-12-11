@@ -7,7 +7,7 @@ spring:
 
   cloud:
     function:
-      definition: consumeStudyUpdate;consumeElementUpdate;consumeCaseExportFinished
+      definition: consumeStudyUpdate;consumeElementUpdate;consumeCaseExportFinished;consumeCaseExportFailed
     stream:
       default-binder: rabbit
       bindings:
@@ -24,6 +24,9 @@ spring:
         consumeCaseExportFinished-in-0:
           destination: ${powsybl-ws.rabbitmq.destination.prefix:}case.export.finished
           group: directoryElementUpdateGroup
+        consumeCaseExportFailed-in-0:
+          destination: ${powsybl-ws.rabbitmq.destination.prefix:}case.export.start.dlx
+          group: dlq
       output-bindings: publishDirectoryUpdate-out-0;publishElementSharedUpdate-out-0
 
 powsybl-ws:

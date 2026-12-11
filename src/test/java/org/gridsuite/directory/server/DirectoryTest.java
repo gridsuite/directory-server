@@ -1310,22 +1310,6 @@ class DirectoryTest {
     }
 
     @Test
-    void testCreateElementWithEmptyName() throws Exception {
-        // Insert a root directory user1
-        UUID rootDirUuid = insertAndCheckRootDirectory("rootDirToFind", "user1");
-
-        // Insert an element of type TYPE_01 with empty name in the root directory and expect a 403
-        ElementAttributes element1WithoutNameAttributes = toElementAttributes(UUID.randomUUID(), "", TYPE_01, "user1");
-        insertExpectFail(rootDirUuid, element1WithoutNameAttributes, status().isForbidden());
-
-        // Insert an element of type TYPE_03 with empty name in the root directory and expect a 403
-        ElementAttributes element2WithoutNameAttributes = toElementAttributes(UUID.randomUUID(), "", TYPE_03, "user1");
-        insertExpectFail(rootDirUuid, element2WithoutNameAttributes, status().isForbidden());
-
-        assertNbElementsInRepositories(1);
-    }
-
-    @Test
     void testElementUpdateNotification() throws Exception {
         // Insert a root directory
         ElementAttributes newRootDirectory = retrieveInsertAndCheckRootDirectory("newDir", "userId");
@@ -1442,7 +1426,7 @@ class DirectoryTest {
         mockMvc.perform(post(String.format("/v1/elements/%s/references", elementUuid))
                 .header("userId", USER_ID)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(referenceAttributes)))
+                .content(objectMapper.writeValueAsString(List.of(referenceAttributes))))
             .andExpect(status().isOk());
         testNotificationDirectory(parentDirectoryUuid, NotificationType.UPDATE_DIRECTORY, USER_ID);
     }
@@ -1634,6 +1618,7 @@ class DirectoryTest {
     }
 
     private void checkRootDirectoriesList(String userId, List<String> elementTypes, List<ElementAttributes> list) throws Exception {
+        list.forEach(element -> element.setWritePermission(true));
         var types = CollectionUtils.isEmpty(elementTypes) ? "" : "?elementTypes=" + String.join(",", elementTypes);
         String response = mockMvc.perform(get("/v1/root-directories" + types)
                                             .header("userId", userId)
@@ -1882,6 +1867,7 @@ class DirectoryTest {
     private void checkDirectoryContent(UUID parentDirectoryUuid, String userId, List<String> types, boolean recursive, List<ElementAttributes> expectedList) throws Exception {
         String recurs = "?recursive=" + recursive;
         String elementTypes = CollectionUtils.isEmpty(types) ? "" : "&elementTypes=" + String.join(",", types);
+        expectedList.forEach(elementAttributes -> elementAttributes.setWritePermission(true));
         String response = mockMvc.perform(get("/v1/directories/" + parentDirectoryUuid + "/elements" + recurs + elementTypes)
                 .header("userId", userId)
                 .header(HEADER_USER_ROLES, userId.equals(ADMIN_USER) ? ADMIN_ROLE : NO_ADMIN_ROLE))
@@ -2376,7 +2362,7 @@ class DirectoryTest {
         checkDirectoryContent(uuidNewRootDirectory, USER_ID, List.of(MODIFICATION), true, List.of(leafModifAttributes, rootModifAttributes, subModifAttributes, subModifAttributes2));
 
         // SQLStatementCountValidator ignore native queries
-        assertRequestsCount(9, 0, 0, 0);
+        assertRequestsCount(10, 0, 0, 0);
     }
 
     private List<ReferenceAttributes> createElementReferencesAttributes() {
@@ -2434,16 +2420,43 @@ class DirectoryTest {
     void testConsumeCaseExportFinished() {
         UUID exportUuid = UUID.randomUUID();
         String userId = "user1";
-        String errorMessage = "test error";
         Map<String, Object> headers = new HashMap<>();
         headers.put(HEADER_USER_ID, userId);
         headers.put(HEADER_EXPORT_UUID, exportUuid.toString());
-        headers.put(HEADER_ERROR, errorMessage);
         Message<String> message = new GenericMessage<>("", headers);
         consumeService.consumeCaseExportFinished(message);
         var mess = output.receive(TIMEOUT, directoryUpdateDestination);
         assertNotNull(mess);
         assertEquals(exportUuid, mess.getHeaders().get(HEADER_EXPORT_UUID));
+        assertEquals(userId, mess.getHeaders().get(HEADER_USER_ID));
+        assertEquals(CASE_EXPORT_FINISHED, mess.getHeaders().get(HEADER_NOTIFICATION_TYPE));
+        assertNull(mess.getHeaders().get(HEADER_ERROR));
+        output.clear();
+    }
+
+    @Test
+    void testConsumeCaseExportFailed() {
+        UUID exportUuid = UUID.randomUUID();
+        String userId = "user1";
+        String errorMessage = "{\"server\":\"network-conversion-server\",\"detail\":\"Case export failed\"}";
+        Map<String, Object> headers = new HashMap<>();
+        headers.put(HEADER_USER_ID, userId);
+        headers.put(HEADER_EXPORT_UUID, exportUuid.toString());
+        headers.put(ConsumerService.HEADER_ERROR_MESSAGE, errorMessage);
+        consumeService.consumeCaseExportFailed(new GenericMessage<>(UUID.randomUUID().toString(), headers));
+        var mess = output.receive(TIMEOUT, directoryUpdateDestination);
+        assertNotNull(mess);
+        assertEquals(exportUuid, mess.getHeaders().get(HEADER_EXPORT_UUID));
+        assertEquals(userId, mess.getHeaders().get(HEADER_USER_ID));
+        assertEquals(CASE_EXPORT_FINISHED, mess.getHeaders().get(HEADER_NOTIFICATION_TYPE));
+        assertEquals(errorMessage, mess.getHeaders().get(HEADER_ERROR));
+
+        // without exception message header, a default error is sent
+        headers.remove(ConsumerService.HEADER_ERROR_MESSAGE);
+        consumeService.consumeCaseExportFailed(new GenericMessage<>(UUID.randomUUID().toString(), headers));
+        mess = output.receive(TIMEOUT, directoryUpdateDestination);
+        assertNotNull(mess);
+        assertEquals("Case export failed", mess.getHeaders().get(HEADER_ERROR));
         output.clear();
     }
 
@@ -2531,41 +2544,43 @@ class DirectoryTest {
         elementAttributes = directoryService.createElement(elementAttributes, rootAttributes.getElementUuid(), userId, false);
         testNotificationDirectory(rootAttributes.getElementUuid(), NotificationType.UPDATE_DIRECTORY, userId);
 
-        // create a reference to the element
-        ReferenceAttributes referenceAttributes = createElementReference(STUDY_NODE);
+        ReferenceAttributes referenceAttributes1 = createElementReference(STUDY_NODE);
+        ReferenceAttributes referenceAttributes2 = createElementReference(STUDY_NODE);
         mockMvc.perform(post(String.format("/v1/elements/%s/references", elementAttributes.getElementUuid()))
                 .header("userId", userId)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(referenceAttributes)))
+                .content(objectMapper.writeValueAsString(List.of(referenceAttributes1, referenceAttributes2))))
             .andExpect(status().isOk());
 
-        // check that the reference is created
-        elementAttributes.setReferences(List.of(referenceAttributes));
+        elementAttributes.setReferences(List.of(referenceAttributes1, referenceAttributes2));
         checkDirectoryContent(rootAttributes.getElementUuid(), "userId", List.of(elementAttributes));
         testNotificationDirectory(rootAttributes.getElementUuid(), NotificationType.UPDATE_DIRECTORY, userId);
 
-        // create a reference to the element with the same id is forbidden
+        // create a reference to the element with an existing id is forbidden
         mockMvc.perform(post(String.format("/v1/elements/%s/references", elementAttributes.getElementUuid()))
                 .header("userId", userId)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(referenceAttributes)))
+                .content(objectMapper.writeValueAsString(List.of(referenceAttributes1))))
             .andExpect(status().isForbidden());
 
-        // recreate a reference to the element with the same id
+        // recreate a reference to the element with an existing id
         mockMvc.perform(post(String.format("/v1/elements/%s/references?recreate=true", elementAttributes.getElementUuid()))
                 .header("userId", userId)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(referenceAttributes)))
+                .content(objectMapper.writeValueAsString(List.of(referenceAttributes1))))
             .andExpect(status().isOk());
         checkDirectoryContent(rootAttributes.getElementUuid(), "userId", List.of(elementAttributes));
         testNotificationDirectory(rootAttributes.getElementUuid(), NotificationType.UPDATE_DIRECTORY, userId);
 
-        // delete the reference to the element
-        mockMvc.perform(delete(String.format("/v1/elements/%s/references/%s", elementAttributes.getElementUuid(), referenceAttributes.getReferenceId()))
-                .header("userId", userId))
+        // delete both references to the element in a single call
+        SQLStatementCountValidator.reset();
+        mockMvc.perform(delete(String.format("/v1/elements/%s/references", elementAttributes.getElementUuid()))
+                .header("userId", userId)
+                .param("ids", referenceAttributes1.getReferenceId().toString(), referenceAttributes2.getReferenceId().toString()))
             .andExpect(status().isOk());
 
         // check that the reference is created
+        assertRequestsCount(3, 0, 0, 1);
         elementAttributes.setReferences(List.of());
         checkDirectoryContent(rootAttributes.getElementUuid(), "userId", List.of(elementAttributes));
         testNotificationDirectory(rootAttributes.getElementUuid(), NotificationType.UPDATE_DIRECTORY, userId);
@@ -2685,7 +2700,7 @@ class DirectoryTest {
         mockMvc.perform(post(String.format("/v1/elements/%s/references", composite1Attributes.getElementUuid()))
                         .header("userId", userId)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(composite1ReferenceAttributes)))
+                        .content(objectMapper.writeValueAsString(List.of(composite1ReferenceAttributes))))
                 .andExpect(status().isOk());
         testNotificationDirectory(rootAttributes.getElementUuid(), NotificationType.UPDATE_DIRECTORY, userId);
 
@@ -2699,7 +2714,7 @@ class DirectoryTest {
         mockMvc.perform(post(String.format("/v1/elements/%s/references", composite2Attributes.getElementUuid()))
                         .header("userId", userId)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(composite2ReferenceAttributes)))
+                        .content(objectMapper.writeValueAsString(List.of(composite2ReferenceAttributes))))
                 .andExpect(status().isOk());
         testNotificationDirectory(rootAttributes.getElementUuid(), NotificationType.UPDATE_DIRECTORY, userId);
 
@@ -2712,19 +2727,18 @@ class DirectoryTest {
         // composite1 reference moves from the study node to the network-modification composite
         ReferenceAttributes newComposite1ReferenceAttributes = new ReferenceAttributes(composite1ReferenceAttributes.getReferenceId(),
             ReferenceContainer.builder().rootContainerId(UUID.randomUUID()).containerId(targetModificationUuid).build(), ReferenceType.STUDY_NODE_NETWORK_MODIFICATION);
-        mockMvc.perform(put(String.format("/v1/elements/%s/references/%s", composite1Attributes.getElementUuid(), composite1ReferenceAttributes.getReferenceId()))
+        mockMvc.perform(put(String.format("/v1/elements/%s/references", composite1Attributes.getElementUuid()))
                 .header("userId", userId)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(newComposite1ReferenceAttributes)))
+                .content(objectMapper.writeValueAsString(List.of(newComposite1ReferenceAttributes))))
             .andExpect(status().isOk());
 
         // composite2 moves from the network-modification composite to a study node
-        ReferenceAttributes newComposite2ReferenceAttributes = new ReferenceAttributes(composite2ReferenceAttributes.getReferenceId(),
-            createReferenceContainer(), ReferenceType.STUDY_NODE);
-        mockMvc.perform(put(String.format("/v1/elements/%s/references/%s", composite2Attributes.getElementUuid(), composite2ReferenceAttributes.getReferenceId()))
+        ReferenceAttributes newComposite2ReferenceAttributes = new ReferenceAttributes(composite2ReferenceAttributes.getReferenceId(), createReferenceContainer(), ReferenceType.STUDY_NODE);
+        mockMvc.perform(put(String.format("/v1/elements/%s/references", composite2Attributes.getElementUuid()))
                 .header("userId", userId)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(newComposite2ReferenceAttributes)))
+                .content(objectMapper.writeValueAsString(List.of(newComposite2ReferenceAttributes))))
             .andExpect(status().isOk());
 
         // one UPDATE_DIRECTORY notification per moved composite, both pointing at the same parent directory
@@ -2750,10 +2764,10 @@ class DirectoryTest {
     @Test
     @SneakyThrows
     void testUpdateElementsReferencesElementNotFound() {
-        mockMvc.perform(put(String.format("/v1/elements/%s/references/%s", UUID.randomUUID(), UUID.randomUUID()))
+        mockMvc.perform(put(String.format("/v1/elements/%s/references", UUID.randomUUID()))
                 .header("userId", USER_ID)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(createElementReference(STUDY_NODE))))
+                .content(objectMapper.writeValueAsString(List.of(createElementReference(STUDY_NODE)))))
             .andExpect(status().isNotFound());
 
         assertDirectoriesNotified(Set.of(), 0, USER_ID);

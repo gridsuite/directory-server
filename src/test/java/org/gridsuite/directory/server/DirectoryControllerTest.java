@@ -59,6 +59,52 @@ class DirectoryControllerTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
+    void getElementTypes(boolean strictMode) throws Exception {
+        List<UUID> ids = List.of(ELEMENT_ID_1, ELEMENT_ID_2);
+        Map<String, List<UUID>> types = Map.of("TYPE_1", List.of(ELEMENT_ID_1, ELEMENT_ID_2));
+        when(directoryService.getElementTypes(ids, strictMode)).thenReturn(types);
+
+        MvcResult result = mockMvc.perform(get("/v1/elements/types")
+                .param("ids", ELEMENT_ID_1.toString(), ELEMENT_ID_2.toString())
+                .param("strictMode", Boolean.toString(strictMode)))
+            .andExpect(status().isOk())
+            .andReturn();
+
+        Map<String, List<UUID>> response = objectMapper.readValue(result.getResponse().getContentAsString(), new TypeReference<>() { });
+        assertEquals(types, response);
+        verify(directoryService).getElementTypes(ids, strictMode);
+    }
+
+    @Test
+    void getElementTypesDefaultsToStrictMode() throws Exception {
+        List<UUID> ids = List.of(ELEMENT_ID_1, ELEMENT_ID_2);
+        when(directoryService.getElementTypes(ids, true)).thenThrow(DirectoryException.of(
+            DirectoryBusinessErrorCode.DIRECTORY_SOME_ELEMENTS_ARE_MISSING, "Some requested elements are missing"));
+
+        mockMvc.perform(get("/v1/elements/types")
+                .param("ids", ELEMENT_ID_1.toString(), ELEMENT_ID_2.toString()))
+            .andExpect(status().isNotFound());
+        verify(directoryService).getElementTypes(ids, true);
+    }
+
+    @Test
+    void getElementTypesWithMissingElementsWithoutStrictMode() throws Exception {
+        List<UUID> ids = List.of(ELEMENT_ID_1, ELEMENT_ID_2);
+        Map<String, List<UUID>> types = Map.of("TYPE_1", List.of(ELEMENT_ID_1));
+        when(directoryService.getElementTypes(ids, false)).thenReturn(types);
+
+        MvcResult result = mockMvc.perform(get("/v1/elements/types")
+                .param("ids", ELEMENT_ID_1.toString(), ELEMENT_ID_2.toString())
+                .param("strictMode", "false"))
+            .andExpect(status().isOk())
+            .andReturn();
+        Map<String, List<UUID>> response = objectMapper.readValue(result.getResponse().getContentAsString(), new TypeReference<>() { });
+        assertEquals(types, response);
+        verify(directoryService).getElementTypes(ids, false);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
     void getElementNames(Boolean strictMode) throws Exception {
         List<UUID> elementIds = List.of(ELEMENT_ID_1, ELEMENT_ID_2);
         Map<UUID, String> returnedElementNamesMap = Map.of(
