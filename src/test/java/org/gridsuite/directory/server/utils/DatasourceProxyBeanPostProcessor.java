@@ -23,7 +23,7 @@ import java.lang.reflect.Method;
 
 @Component
 /**
- * The author of db-utils describes its library in https://vladmihalcea.com/how-to-detect-the-n-plus-one-query-problem-during-testing/
+ * Hypersistence Utils documents the SQL statement count validator at https://vladmihalcea.com/how-to-detect-the-n-plus-one-query-problem-during-testing/
  * But the recommended method to select the datasource (using @bean public DataSource dataSource(DataSource originalDataSource) {...} )
  * doesn't work when you use the spring default profile for tests
  * It crashes with this exception : java.lang.IllegalStateException: Failed to load ApplicationContext : org.springframework.beans.factory.BeanCurrentlyInCreationException: Error creating bean with
