@@ -39,6 +39,8 @@ public class ConsumerService {
     public static final String HEADER_STUDY_UUID = "studyUuid";
     public static final String HEADER_MODIFIED_BY = "modifiedBy";
     public static final String HEADER_MODIFICATION_DATE = "modificationDate";
+    // header set by the rabbit binder on dead-lettered messages, carrying the consumer exception message
+    public static final String HEADER_ERROR_MESSAGE = "x-exception-message";
 
     DirectoryService directoryService;
     private final NotificationService notificationService;
@@ -88,15 +90,30 @@ public class ConsumerService {
         };
     }
 
-    public void consumeCaseExportFinished(Message<String> msg) {
-        String userId = (String) msg.getHeaders().get(HEADER_USER_ID);
-        UUID exportUuid = msg.getHeaders().containsKey(HEADER_EXPORT_UUID) ? UUID.fromString((String) msg.getHeaders().get(HEADER_EXPORT_UUID)) : null;
-        String errorMessage = (String) msg.getHeaders().get(HEADER_ERROR);
-        notificationService.emitCaseExportFinished(userId, exportUuid, errorMessage);
-    }
-
     @Bean
     public Consumer<Message<String>> consumeCaseExportFinished() {
         return this::consumeCaseExportFinished;
+    }
+
+    @Bean
+    public Consumer<Message<String>> consumeCaseExportFailed() {
+        return this::consumeCaseExportFailed;
+    }
+
+    public void consumeCaseExportFinished(Message<String> msg) {
+        emitCaseExportResult(msg, null);
+    }
+
+    public void consumeCaseExportFailed(Message<String> msg) {
+        // String longer than 1024 bytes are converted to com.rabbitmq.client.LongString (https://docs.spring.io/spring-amqp/docs/3.0.0/reference/html/#message-properties-converters)
+        String errorMessage = Objects.toString(msg.getHeaders().get(HEADER_ERROR_MESSAGE), "Case export failed");
+        emitCaseExportResult(msg, errorMessage);
+    }
+
+    private void emitCaseExportResult(Message<String> msg, String errorMessage) {
+        String userId = msg.getHeaders().get(HEADER_USER_ID, String.class);
+        String exportUuidStr = msg.getHeaders().get(HEADER_EXPORT_UUID, String.class);
+        UUID exportUuid = exportUuidStr != null ? UUID.fromString(exportUuidStr) : null;
+        notificationService.emitCaseExportFinished(userId, exportUuid, errorMessage);
     }
 }

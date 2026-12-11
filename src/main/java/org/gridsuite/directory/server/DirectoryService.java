@@ -500,7 +500,7 @@ public class DirectoryService {
                 element.getId());
         }
 
-        if (directoryHasElementOfNameAndType(newDirectoryUuid, element.getName(), element.getType(), userId)) {
+        if (element.getName() != null && directoryHasElementOfNameAndType(newDirectoryUuid, element.getName(), element.getType(), userId)) {
             throw DirectoryException.createElementNameAlreadyExists(element.getName());
         }
     }
@@ -628,6 +628,15 @@ public class DirectoryService {
             throw DirectoryException.of(DIRECTORY_SOME_ELEMENTS_ARE_MISSING, "Some requested elements are missing");
         }
         return elements.stream().collect(Collectors.toMap(DirectoryElementEntity::getId, DirectoryElementEntity::getName));
+    }
+
+    public Map<String, List<UUID>> getElementTypes(List<UUID> elementUuids, boolean strictMode) {
+        List<DirectoryElementEntity> elements = repositoryService.findAllByIdIn(elementUuids);
+        if (strictMode && elements.size() != elementUuids.stream().distinct().count()) {
+            throw DirectoryException.of(DIRECTORY_SOME_ELEMENTS_ARE_MISSING, "Some requested elements are missing");
+        }
+        return elements.stream().collect(Collectors.groupingBy(DirectoryElementEntity::getType,
+            Collectors.mapping(DirectoryElementEntity::getId, Collectors.toList())));
     }
 
     public ElementAttributes getElement(UUID elementUuid) {

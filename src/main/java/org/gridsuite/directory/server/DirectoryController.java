@@ -134,6 +134,17 @@ public class DirectoryController {
         return ResponseEntity.ok().body(service.getElementNames(elementUuids, strictMode));
     }
 
+    @GetMapping(value = "/elements/types")
+    @Operation(summary = "Get element types from ids given as parameters")
+    @ApiResponses(value = {
+        @ApiResponse(responseCode = "200", description = "Ids of the elements mapped by type"),
+        @ApiResponse(responseCode = "404", description = "At least one element was not found"),
+    })
+    public ResponseEntity<Map<String, List<UUID>>> getElementTypes(@RequestParam("ids") List<UUID> elementUuids,
+                                                             @RequestParam(value = "strictMode", required = false, defaultValue = "true") Boolean strictMode) {
+        return ResponseEntity.ok().body(service.getElementTypes(elementUuids, strictMode));
+    }
+
     @DeleteMapping(value = "/elements/{elementUuid}")
     @Operation(summary = "Remove directory/element")
     @ApiResponses(value = {

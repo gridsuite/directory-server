@@ -2420,16 +2420,43 @@ class DirectoryTest {
     void testConsumeCaseExportFinished() {
         UUID exportUuid = UUID.randomUUID();
         String userId = "user1";
-        String errorMessage = "test error";
         Map<String, Object> headers = new HashMap<>();
         headers.put(HEADER_USER_ID, userId);
         headers.put(HEADER_EXPORT_UUID, exportUuid.toString());
-        headers.put(HEADER_ERROR, errorMessage);
         Message<String> message = new GenericMessage<>("", headers);
         consumeService.consumeCaseExportFinished(message);
         var mess = output.receive(TIMEOUT, directoryUpdateDestination);
         assertNotNull(mess);
         assertEquals(exportUuid, mess.getHeaders().get(HEADER_EXPORT_UUID));
+        assertEquals(userId, mess.getHeaders().get(HEADER_USER_ID));
+        assertEquals(CASE_EXPORT_FINISHED, mess.getHeaders().get(HEADER_NOTIFICATION_TYPE));
+        assertNull(mess.getHeaders().get(HEADER_ERROR));
+        output.clear();
+    }
+
+    @Test
+    void testConsumeCaseExportFailed() {
+        UUID exportUuid = UUID.randomUUID();
+        String userId = "user1";
+        String errorMessage = "{\"server\":\"network-conversion-server\",\"detail\":\"Case export failed\"}";
+        Map<String, Object> headers = new HashMap<>();
+        headers.put(HEADER_USER_ID, userId);
+        headers.put(HEADER_EXPORT_UUID, exportUuid.toString());
+        headers.put(ConsumerService.HEADER_ERROR_MESSAGE, errorMessage);
+        consumeService.consumeCaseExportFailed(new GenericMessage<>(UUID.randomUUID().toString(), headers));
+        var mess = output.receive(TIMEOUT, directoryUpdateDestination);
+        assertNotNull(mess);
+        assertEquals(exportUuid, mess.getHeaders().get(HEADER_EXPORT_UUID));
+        assertEquals(userId, mess.getHeaders().get(HEADER_USER_ID));
+        assertEquals(CASE_EXPORT_FINISHED, mess.getHeaders().get(HEADER_NOTIFICATION_TYPE));
+        assertEquals(errorMessage, mess.getHeaders().get(HEADER_ERROR));
+
+        // without exception message header, a default error is sent
+        headers.remove(ConsumerService.HEADER_ERROR_MESSAGE);
+        consumeService.consumeCaseExportFailed(new GenericMessage<>(UUID.randomUUID().toString(), headers));
+        mess = output.receive(TIMEOUT, directoryUpdateDestination);
+        assertNotNull(mess);
+        assertEquals("Case export failed", mess.getHeaders().get(HEADER_ERROR));
         output.clear();
     }
 
