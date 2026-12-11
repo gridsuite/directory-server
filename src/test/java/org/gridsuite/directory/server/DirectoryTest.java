@@ -13,7 +13,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
 import com.google.common.collect.Iterables;
 import com.jparams.verifier.tostring.ToStringVerifier;
-import com.vladmihalcea.sql.SQLStatementCountValidator;
+import io.hypersistence.utils.jdbc.validator.SQLStatementCountValidator;
 import lombok.SneakyThrows;
 import okhttp3.HttpUrl;
 import okhttp3.mockwebserver.Dispatcher;
@@ -64,7 +64,7 @@ import java.util.*;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
-import static com.vladmihalcea.sql.SQLStatementCountValidator.*;
+import static io.hypersistence.utils.jdbc.validator.SQLStatementCountValidator.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.gridsuite.directory.server.NotificationService.*;
 import static org.gridsuite.directory.server.dto.DirectoryElementStatus.CREATED;
@@ -1841,7 +1841,7 @@ class DirectoryTest {
         assertEquals(nbElementsInfos, Iterables.size(directoryElementInfosRepository.findAll()));
     }
 
-    void assertRequestsCount(long select, long insert, long update, long delete) {
+    void assertRequestsCount(int select, int insert, int update, int delete) {
         assertSelectCount(select);
         assertInsertCount(insert);
         assertUpdateCount(update);
