@@ -7,11 +7,10 @@
 package org.gridsuite.directory.server.services;
 
 import com.google.common.collect.Lists;
+import lombok.extern.slf4j.Slf4j;
 import org.gridsuite.directory.server.NotificationService;
 import org.gridsuite.directory.server.dto.elasticsearch.ElementIndexationInfos;
 import org.gridsuite.directory.server.dto.elasticsearch.ElementsIndexationUpdate;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -28,11 +27,12 @@ import java.util.function.Consumer;
  *
  * @author Mathieu Deharbe <mathieu.deharbe at rte-france.com>
  */
+@Slf4j
 @Service
 public class ElementIndexationService {
-    private static final Logger LOGGER = LoggerFactory.getLogger(ElementIndexationService.class);
 
     // key of the changes pending in the current transaction
+    // TODO : voir si ce système est bon et lisible ou si le @PostCompletion  de study-server en annotation faisait aussi bien le boulot
     private static final Object PENDING_INDEXATION_KEY = new Object();
 
     private final NotificationService notificationService;
@@ -59,6 +59,7 @@ public class ElementIndexationService {
 
     private void publish(Consumer<PendingIndexation> change) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            // no transaction is occuring the change is sent immediately
             PendingIndexation pending = new PendingIndexation();
             change.accept(pending);
             send(pending);
@@ -81,7 +82,7 @@ public class ElementIndexationService {
                     .forEach(uuids -> notificationService.emitElementsIndexation(new ElementsIndexationUpdate(List.of(), uuids)));
         } catch (Exception e) {
             // the directory changes are already committed : we don't fail the request, the index can be fixed by a reindexation
-            LOGGER.error("Failed to publish the indexation of {} elements and the deletion of {} elements",
+            log.error("Failed to publish the indexation of {} elements and the deletion of {} elements",
                     pending.elementsToIndex.size(), pending.elementsUuidsToDelete.size(), e);
         }
     }

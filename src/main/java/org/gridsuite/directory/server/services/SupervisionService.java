@@ -45,9 +45,4 @@ public class SupervisionService {
     public void deleteElementsByIds(List<UUID> uuids) {
         repositoryService.deleteElements(uuids);
     }
-
-    @Transactional
-    public void reindexElements() {
-        repositoryService.reindexElements();
-    }
 }

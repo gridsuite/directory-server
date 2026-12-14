@@ -71,12 +71,8 @@ public class DirectoryRepositoryService {
         return directoryElementRepository.existsByIdAndOwnerOrId(id, userId, id);
     }
 
-    public void reindexElements() {
-        reindexElements(directoryElementRepository.findAll());
-    }
-
     /**
-     * publishes the directory data of the elements (with their current path) for indexation
+     * publishes the directory data of the elementEntities (with their current path) for indexation
      */
     public void reindexElements(@NonNull List<DirectoryElementEntity> elementEntities) {
         Map<UUID, List<DirectoryElementEntity>> pathsCache = new HashMap<>();
