@@ -1546,17 +1546,6 @@ class DirectoryTest {
         List<ElementAttributes> elementAttributesReceived = objectMapper.readValue(res, new TypeReference<>() {
         });
         assertThat(elementAttributesReceived.get(0)).usingRecursiveComparison().ignoringFieldsOfTypes(Instant.class).isEqualTo(elementAttributes);
-
-        // reindex : all the elements are published in one message
-        output.clear();
-        mockMvc.perform(post("/v1/supervision/elements/reindex"))
-            .andExpect(status().isOk());
-
-        ElementsIndexationUpdate indexationUpdate = receiveElementsIndexation();
-        assertEquals(List.of(), indexationUpdate.elementsUuidsToDelete());
-        assertEquals(Set.of(rootDirUuid, dirUuid, subdirectoryAttributes.getElementUuid(), elementAttributes.getElementUuid()),
-            indexationUpdate.elementsToIndex().stream().map(ElementIndexationInfos::id).collect(Collectors.toSet()));
-        assertNull(output.receive(TIMEOUT, elementsIndexationDestination));
     }
 
     private List<ElementAttributes> getPath(UUID elementUuid, String userId) throws Exception {

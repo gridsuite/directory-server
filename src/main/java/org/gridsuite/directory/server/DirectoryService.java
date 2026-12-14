@@ -356,7 +356,6 @@ public class DirectoryService {
 
         String oldName = directoryElement.getName();
         DirectoryElementEntity elementEntity = repositoryService.saveElement(directoryElement.update(newElementAttributes));
-        // TODO : à vérifier
         if (DIRECTORY.equals(elementEntity.getType()) && !Objects.equals(oldName, elementEntity.getName())) {
             // the path of all the descendants of a renamed directory has changed
             repositoryService.reindexElements(repositoryService.findAllDescendants(elementUuid));
@@ -476,16 +475,16 @@ public class DirectoryService {
         Optional<DirectoryElementEntity> oldDirectoryEntity = oldParentDirectoryUuid != null ? repositoryService.getElementEntity(oldParentDirectoryUuid) : Optional.empty();
         boolean isDirectory = DIRECTORY.equals(element.getType());
         boolean isRoot = isDirectory ? oldParentDirectoryUuid == null : oldDirectoryEntity.isEmpty() || oldDirectoryEntity.get().getParentId() == null;
-        List<DirectoryElementEntity> descendents = isDirectory ? repositoryService.findAllDescendants(element.getId()).stream().toList() : List.of();
+        List<DirectoryElementEntity> descendants = isDirectory ? repositoryService.findAllDescendants(element.getId()).stream().toList() : List.of();
 
         // validate move elements
-        validateElementForMove(element, newDirectoryUuid, descendents.stream().map(DirectoryElementEntity::getId).collect(Collectors.toSet()), userId);
+        validateElementForMove(element, newDirectoryUuid, descendants.stream().map(DirectoryElementEntity::getId).collect(Collectors.toSet()), userId);
 
         // we update the parent of the moving element
         updateElementParentDirectory(element, newDirectoryUuid);
 
         // reindex descendents
-        repositoryService.reindexElements(descendents);
+        repositoryService.reindexElements(descendants);
 
         //Add to notification map
         return new MovedElement(oldParentDirectoryUuid, element.getName(), isDirectory, isRoot);
