@@ -2068,8 +2068,11 @@ class DirectoryTest {
 
         // renaming a directory changes the path of its descendants
         renameElement(dirUuid, rootDirUuid, USER_ID, "renamedDir", true);
-        assertIndexedElementsPaths(Map.of(dirUuid, List.of("rootDir")));
-        assertIndexedElementsPaths(Map.of(element.getElementUuid(), List.of("rootDir", "renamedDir")));
+        assertIndexedElementsPaths(
+                Map.of(
+                        dirUuid, List.of("rootDir"),
+                        element.getElementUuid(), List.of("rootDir", "renamedDir"))
+        );
         assertNull(output.receive(TIMEOUT, elementsIndexationDestination));
 
         // moving a directory : the directory and its descendants are published in one message once the transaction is committed
