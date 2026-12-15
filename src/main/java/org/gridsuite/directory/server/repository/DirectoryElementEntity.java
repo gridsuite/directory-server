@@ -109,15 +109,16 @@ public class DirectoryElementEntity {
     }
 
     public ElementIndexationInfos toElementIndexationInfos(List<DirectoryElementEntity> path) {
-        return new ElementIndexationInfos(
-                getId(),
-                getName(),
-                getParentId() == null ? getId() : getParentId(),
-                getType(),
-                getOwner(),
-                getLastModificationDate(),
-                path.stream().map(DirectoryElementEntity::getId).toList(),
-                path.stream().map(DirectoryElementEntity::getName).toList());
+        return ElementIndexationInfos.builder()
+                .id(getId())
+                .name(getName())
+                .owner(getOwner())
+                .parentId(getParentId() == null ? getId() : getParentId())
+                .type(getType())
+                .pathUuid(path.stream().map(DirectoryElementEntity::getId).toList())
+                .pathName(path.stream().map(DirectoryElementEntity::getName).toList())
+                .lastModificationDate(getLastModificationDate())
+                .build();
     }
 
     public void addReference(ReferenceEmbeddable reference) {
