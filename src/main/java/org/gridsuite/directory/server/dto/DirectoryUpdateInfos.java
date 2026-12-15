@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
+ * @author Hugo Marcellin <hugo.marcelin at rte-france.com>
  * What one operation updated, sent as a single directory update notification: the directories whose content changed,
  * and the root directories which themselves changed (created, deleted, updated, moved, subdirectories), meaning the
  * roots list changed.
@@ -26,7 +27,9 @@ public class DirectoryUpdateInfos {
     private final Set<UUID> directoryUuids = new LinkedHashSet<>();
     private final Set<UUID> changedRoots = new LinkedHashSet<>();
 
-    /** An element was added to, removed from or updated in this directory. */
+    /**
+     * An element was added to, removed from or updated in this directory.
+     */
     public DirectoryUpdateInfos contentUpdated(UUID directoryUuid) {
         directoryUuids.add(Objects.requireNonNull(directoryUuid));
         return this;
@@ -37,7 +40,9 @@ public class DirectoryUpdateInfos {
         return this;
     }
 
-    /** The element itself was updated: it is listed in its parent's content, or in the roots list. */
+    /**
+     * The element itself was updated: it is listed in its parent's content, or in the roots list.
+     */
     public DirectoryUpdateInfos elementUpdated(UUID elementUuid, UUID parentUuid) {
         return parentUuid == null ? rootUpdated(elementUuid) : contentUpdated(parentUuid);
     }
