@@ -2525,7 +2525,7 @@ class DirectoryTest {
             .andExpect(status().isOk());
 
         // check that the reference is created
-        assertRequestsCount(3, 0, 0, 1);
+        assertRequestsCount(2, 0, 0, 1);
         elementAttributes.setReferences(List.of());
         checkDirectoryContent(rootAttributes.getElementUuid(), "userId", List.of(elementAttributes));
         testNotificationDirectory(rootAttributes.getElementUuid(), userId);
