@@ -65,6 +65,7 @@ public class NotificationService {
         directoryUpdatePublisher.send("publishDirectoryUpdate-out-0", message);
     }
 
+    // TODO : faire ailleurs dans un truc spécifique ??
     @SneakyThrows
     public void emitElementsIndexation(ElementsIndexationUpdate elementsIndexationUpdate) {
         Message<String> message = MessageBuilder.withPayload(mapper.writeValueAsString(elementsIndexationUpdate)).build();
