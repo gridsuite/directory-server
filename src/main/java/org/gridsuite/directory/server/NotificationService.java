@@ -8,7 +8,7 @@ package org.gridsuite.directory.server;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.SneakyThrows;
-import org.gridsuite.directory.server.dto.DirectoryInfos;
+import org.gridsuite.directory.server.dto.DirectoryUpdateInfos;
 import org.gridsuite.directory.server.dto.ReferenceAttributes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,7 +35,8 @@ public class NotificationService {
     public static final String HEADER_USER_ID = "userId";
     public static final String HEADER_UPDATE_TYPE = "updateType";
     public static final String UPDATE_TYPE_DIRECTORIES = "directories";
-    public static final String HEADER_DIRECTORIES_INFOS = "directoriesInfos";
+    public static final String HEADER_DIRECTORY_UUIDS = "directoryUuids";
+    public static final String HEADER_CHANGED_ROOTS = "changedRoots";
     public static final String HEADER_IS_PUBLIC_DIRECTORY = "isPublicDirectory";
     public static final String HEADER_ERROR = "error";
     public static final String HEADER_NOTIFICATION_TYPE = "notificationType";
@@ -69,24 +70,21 @@ public class NotificationService {
         directoryUpdatePublisher.send("publishElementSharedUpdate-out-0", message);
     }
 
-    public void emitDirectoryChanged(UUID directoryUuid, String elementName, String userId, String error, boolean isRoot, NotificationType notificationType) {
-        emitDirectoryChanged(List.of(new DirectoryInfos(directoryUuid, isRoot)), List.of(elementName), userId, error, false, notificationType);
-    }
-
+    /**
+     * Notifies one operation on directories: see {@link DirectoryUpdateInfos}.
+     */
     @SneakyThrows
-    public void emitDirectoryChanged(List<DirectoryInfos> directoryInfos, List<String> elementNames, String userId, String error, boolean isDirectoryMoving, NotificationType notificationType) {
-
+    public void emitDirectoryChanged(DirectoryUpdateInfos updateInfos, List<String> elementNames, String userId, String error, boolean isDirectoryMoving) {
         MessageBuilder<String> messageBuilder = MessageBuilder.withPayload("")
                 .setHeader(HEADER_USER_ID, userId)
-                .setHeader(HEADER_DIRECTORIES_INFOS, mapper.writeValueAsString(directoryInfos)) // exception could be thrown here
+                .setHeader(HEADER_ELEMENT_NAMES, elementNames)
+                .setHeader(HEADER_DIRECTORY_UUIDS, mapper.writeValueAsString(updateInfos.getDirectoryUuids())) // exception could be thrown here
+                .setHeader(HEADER_CHANGED_ROOTS, mapper.writeValueAsString(updateInfos.getChangedRoots()))
                 .setHeader(HEADER_IS_PUBLIC_DIRECTORY, true) // null may only come from borked REST request
-                .setHeader(HEADER_NOTIFICATION_TYPE, notificationType)
+                .setHeader(HEADER_NOTIFICATION_TYPE, NotificationType.UPDATE_DIRECTORY)
                 .setHeader(HEADER_UPDATE_TYPE, UPDATE_TYPE_DIRECTORIES)
                 .setHeader(HEADER_IS_DIRECTORY_MOVING, isDirectoryMoving)
                 .setHeader(HEADER_ERROR, error);
-        if (elementNames != null) {
-            messageBuilder.setHeader(HEADER_ELEMENT_NAMES, elementNames);
-        }
         sendUpdateMessage(messageBuilder.build());
     }
 

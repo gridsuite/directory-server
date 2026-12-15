@@ -10,10 +10,6 @@ package org.gridsuite.directory.server;
  * @author Joris Mancini <joris.mancini_externe at rte-france.com>
  */
 enum NotificationType {
-    DELETE_DIRECTORY,
-    ADD_DIRECTORY,
     UPDATE_DIRECTORY,
-    /** A root directory itself changed (renamed, metadata, moved out of the roots): the roots list changed */
-    UPDATE_ROOT_DIRECTORY,
     UPDATE_SHARED_ELEMENT
 }
