@@ -25,6 +25,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 
+import static org.gridsuite.directory.server.DirectoryService.DIRECTORY;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.*;
@@ -51,6 +52,28 @@ class SupervisionTest {
 
         verify(directoryElementRepository, times(1)).deleteAllById(uuidsToDelete);
         verify(elementIndexationService, times(1)).deleteElements(uuidsToDelete);
+    }
+
+    @Test
+    void testReindexElements() {
+        DirectoryElementEntity rootDir = new DirectoryElementEntity(UUID.randomUUID(), null, "name", DIRECTORY, "userId", "description", Instant.now(), Instant.now(), "userId", List.of(),
+                DirectoryElementStatus.CREATED);
+        DirectoryElementEntity dirEntity = new DirectoryElementEntity(UUID.randomUUID(), rootDir.getId(), "name", DIRECTORY,
+                "userId", "description", Instant.now(), Instant.now(), "userId", List.of(), DirectoryElementStatus.CREATED);
+        DirectoryElementEntity subdirEntity = new DirectoryElementEntity(UUID.randomUUID(), dirEntity.getId(), "name", DIRECTORY,
+                "userId", "description", Instant.now(), Instant.now(), "userId", List.of(), DirectoryElementStatus.CREATED);
+        DirectoryElementEntity elementEntity = new DirectoryElementEntity(UUID.randomUUID(), rootDir.getId(), "name", "ANOTHER_TYPE",
+                "userId", "description", Instant.now(), Instant.now(), "userId", List.of(), DirectoryElementStatus.CREATED);
+
+        List<DirectoryElementEntity> allElements = List.of(rootDir, dirEntity, subdirEntity, elementEntity);
+        when(directoryElementRepository.findAll()).thenReturn(allElements);
+
+        supervisionService.reindexElements();
+
+        List<DirectoryElementEntity> elementPath = List.of(); // No need path for tests
+        verify(directoryElementRepository, times(1)).findAll();
+        verify(elementIndexationService, times(1)).indexElements(allElements.stream().map(e -> e.toElementIndexationInfos(elementPath)).toList());
+        verify(directoryElementRepository, times(2)).findElementHierarchy(any(UUID.class));
     }
 
     @Test

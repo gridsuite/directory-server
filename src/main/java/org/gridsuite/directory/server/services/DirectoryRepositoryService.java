@@ -71,6 +71,10 @@ public class DirectoryRepositoryService {
         return directoryElementRepository.existsByIdAndOwnerOrId(id, userId, id);
     }
 
+    public void reindexElements() {
+        reindexElements(directoryElementRepository.findAll());
+    }
+
     /**
      * publishes the directory data of the elementEntities (with their current path) for indexation
      */

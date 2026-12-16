@@ -57,4 +57,12 @@ public class SupervisionController {
             @RequestParam(value = "elementType") String elementType, @RequestParam Duration duration) {
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(service.getUnmodifiedElementsByType(elementType, duration));
     }
+
+    @PostMapping(value = "/elements/reindex")
+    @Operation(summary = "publish all elements for their reindexation")
+    @ApiResponse(responseCode = "200", description = "Elements published for reindexation")
+    public ResponseEntity<Void> reindexElements() {
+        service.reindexElements();
+        return ResponseEntity.ok().build();
+    }
 }
