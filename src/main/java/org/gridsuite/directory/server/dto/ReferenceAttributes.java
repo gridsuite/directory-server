@@ -20,8 +20,7 @@ import java.util.UUID;
 public class ReferenceAttributes {
     public enum ReferenceType {
         STUDY_NODE,
-        STUDY_NODE_NETWORK_MODIFICATION,
-        DIRECTORY_NETWORK_MODIFICATION,
+        DIRECTORY_NETWORK_MODIFICATION
     }
 
     @NonNull private UUID referenceId;
