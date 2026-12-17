@@ -230,15 +230,15 @@ class DirectoryTest {
         checkElementNameExistInDirectory(uuidNewRootDirectory, "tutu", TYPE_01, HttpStatus.NO_CONTENT);
 
         // Delete the sub-directory newSubDir
-        deleteElement(subDirAttributes.getElementUuid(), uuidNewRootDirectory, "userId", false, true, 0);
+        deleteElement(subDirAttributes.getElementUuid(), uuidNewRootDirectory, "userId", false, 0);
         checkDirectoryContent(uuidNewRootDirectory, "userId", List.of(elementAttributes));
 
         // Delete the sub-element elementName
-        deleteElement(elementAttributes.getElementUuid(), uuidNewRootDirectory, "userId", false, true, 0);
+        deleteElement(elementAttributes.getElementUuid(), uuidNewRootDirectory, "userId", false, 0);
         assertDirectoryIsEmpty(uuidNewRootDirectory, "userId");
 
         // Rename the root directory
-        renameElement(uuidNewRootDirectory, uuidNewRootDirectory, "userId", "newName", true);
+        renameElement(uuidNewRootDirectory, uuidNewRootDirectory, "userId", "newName");
 
         checkRootDirectoriesList("userId", List.of(toElementAttributes(uuidNewRootDirectory, "newName", DIRECTORY, "userId", null, creationDateNewDirectory, modificationDateNewDirectory, "userId")));
 
@@ -256,7 +256,7 @@ class DirectoryTest {
         // Test children number of root directory
         checkRootDirectoriesList("userId", List.of(toElementAttributes(uuidNewRootDirectory, "newName", DIRECTORY, "userId", 1L, null, creationDateNewDirectory, creationDateNewDirectory, "userId")));
 
-        deleteElement(uuidNewRootDirectory, uuidNewRootDirectory, "userId", true, true, 3);
+        deleteElement(uuidNewRootDirectory, uuidNewRootDirectory, "userId", true, 3);
         checkRootDirectoriesList("userId", List.of());
 
         checkElementNotFound(newSubDirAttributes.getElementUuid(), "userId");
@@ -474,8 +474,8 @@ class DirectoryTest {
         );
 
         //Cleaning Test
-        deleteElement(rootDir1.getElementUuid(), rootDir1.getElementUuid(), "user1", true, true, 0);
-        deleteElement(rootDir2.getElementUuid(), rootDir2.getElementUuid(), "user2", true, true, 0);
+        deleteElement(rootDir1.getElementUuid(), rootDir1.getElementUuid(), "user1", true, 0);
+        deleteElement(rootDir2.getElementUuid(), rootDir2.getElementUuid(), "user2", true, 0);
     }
 
     @Test
@@ -511,14 +511,8 @@ class DirectoryTest {
         MessageHeaders headers = message.getHeaders();
         assertEquals("Doe", headers.get(HEADER_USER_ID));
 
-        List<DirectoryInfos> directoriesInfos = objectMapper.readValue(headers.get(HEADER_DIRECTORIES_INFOS, String.class), new TypeReference<>() { });
-        assertNotNull(directoriesInfos);
-        DirectoryInfos srcDirectoryInfos = directoriesInfos.stream().filter(directoryInfos -> directory21UUID.equals(directoryInfos.uuid())).findFirst().orElse(null);
-        DirectoryInfos destDirectoryInfos = directoriesInfos.stream().filter(directoryInfos -> rootDir10Uuid.equals(directoryInfos.uuid())).findFirst().orElse(null);
-        assertNotNull(srcDirectoryInfos);
-        assertNotNull(destDirectoryInfos);
-        assertFalse(srcDirectoryInfos.isRoot());
-        assertTrue(destDirectoryInfos.isRoot());
+        assertEquals(Set.of(directory21UUID, rootDir10Uuid), notifiedUuids(headers, HEADER_DIRECTORY_UUIDS));
+        assertEquals(Set.of(), notifiedUuids(headers, HEADER_CHANGED_ROOTS));
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
         assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
@@ -646,28 +640,16 @@ class DirectoryTest {
         MessageHeaders headers = message.getHeaders();
         assertEquals("Doe", headers.get(HEADER_USER_ID));
 
-        List<DirectoryInfos> directoriesInfos = objectMapper.readValue(
-            headers.get(HEADER_DIRECTORIES_INFOS, String.class),
-            new TypeReference<>() { }
-        );
-        assertNotNull(directoriesInfos);
-
-        DirectoryInfos srcDirectoryInfos = parentDirectoryUuid != null
-            ? directoriesInfos.stream()
-            .filter(d -> parentDirectoryUuid.equals(d.uuid()))
-            .findFirst()
-            .orElse(null)
-            : new DirectoryInfos(null, true);
-
-        DirectoryInfos destDirectoryInfos = targetDirectoryUuid != null
-            ? directoriesInfos.stream()
-            .filter(d -> targetDirectoryUuid.equals(d.uuid()))
-            .findFirst()
-            .orElse(null)
-            : new DirectoryInfos(null, true);
-
-        assertNotNull(srcDirectoryInfos);
-        assertNotNull(destDirectoryInfos);
+        Set<UUID> directoryUuids = notifiedUuids(headers, HEADER_DIRECTORY_UUIDS);
+        assertTrue(directoryUuids.contains(targetDirectoryUuid));
+        if (parentDirectoryUuid == null) {
+            // the moved root directory is no longer a root: the roots list changed
+            assertTrue(notifiedUuids(headers, HEADER_CHANGED_ROOTS).contains(directoryUuid));
+        } else {
+            assertTrue(directoryUuids.contains(parentDirectoryUuid));
+            assertSubdirectoriesChanged(headers, parentDirectoryUuid);
+        }
+        assertSubdirectoriesChanged(headers, targetDirectoryUuid);
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
         assertEquals(isMovingDirectoryRoot, headers.get(HEADER_IS_DIRECTORY_MOVING));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
@@ -700,14 +682,8 @@ class DirectoryTest {
         MessageHeaders headers = message.getHeaders();
         assertEquals("Doe", headers.get(HEADER_USER_ID));
 
-        List<DirectoryInfos> directoriesInfos = objectMapper.readValue(headers.get(HEADER_DIRECTORIES_INFOS, String.class), new TypeReference<>() { });
-        assertNotNull(directoriesInfos);
-        DirectoryInfos srcDirectoryInfos = directoriesInfos.stream().filter(directoryInfos -> rootDir20Uuid.equals(directoryInfos.uuid())).findFirst().orElse(null);
-        DirectoryInfos destDirectoryInfos = directoriesInfos.stream().filter(directoryInfos -> rootDir10Uuid.equals(directoryInfos.uuid())).findFirst().orElse(null);
-        assertNotNull(srcDirectoryInfos);
-        assertNotNull(destDirectoryInfos);
-        assertTrue(srcDirectoryInfos.isRoot());
-        assertTrue(destDirectoryInfos.isRoot());
+        assertEquals(Set.of(rootDir20Uuid, rootDir10Uuid), notifiedUuids(headers, HEADER_DIRECTORY_UUIDS));
+        assertEquals(Set.of(), notifiedUuids(headers, HEADER_CHANGED_ROOTS));
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
         assertEquals(false, headers.get(HEADER_IS_DIRECTORY_MOVING));
         assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
@@ -784,11 +760,9 @@ class DirectoryTest {
         MessageHeaders headers = message.getHeaders();
         assertEquals("Doe", headers.get(HEADER_USER_ID));
 
-        List<DirectoryInfos> directoriesInfos = objectMapper.readValue(headers.get(HEADER_DIRECTORIES_INFOS, String.class), new TypeReference<>() { });
-        assertNotNull(directoriesInfos);
-        DirectoryInfos destDirectoryInfos = directoriesInfos.stream().filter(directoryInfos -> rootDir20Uuid.equals(directoryInfos.uuid())).findFirst().orElse(null);
-        assertNotNull(destDirectoryInfos);
-        assertTrue(destDirectoryInfos.isRoot());
+        assertEquals(Set.of(rootDir20Uuid), notifiedUuids(headers, HEADER_DIRECTORY_UUIDS));
+        // rootDir10 is no longer a root, and rootDir20 gained a subdirectory: the roots list changed
+        assertEquals(Set.of(rootDir10Uuid, rootDir20Uuid), notifiedUuids(headers, HEADER_CHANGED_ROOTS));
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
         assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
@@ -818,8 +792,8 @@ class DirectoryTest {
                 toElementAttributes(rootDir2.getElementUuid(), "rootDir2", DIRECTORY, "user2", null, rootDir2.getCreationDate(), rootDir2.getLastModificationDate(), "user2")
         ));
         //Cleaning Test
-        deleteElement(rootDir1.getElementUuid(), rootDir1.getElementUuid(), "user1", true, true, 0);
-        deleteElement(rootDir2.getElementUuid(), rootDir2.getElementUuid(), "user2", true, true, 0);
+        deleteElement(rootDir1.getElementUuid(), rootDir1.getElementUuid(), "user1", true, 0);
+        deleteElement(rootDir2.getElementUuid(), rootDir2.getElementUuid(), "user2", true, 0);
     }
 
     @Test
@@ -842,8 +816,8 @@ class DirectoryTest {
                 rootDir2Uuid, "rootDir2", DIRECTORY, "user2", null, rootDir2CreationDate, rootDir2CreationDate, "user2")));
 
         //Cleaning Test
-        deleteElement(rootDir1Uuid, rootDir1Uuid, "user1", true, true, 0);
-        deleteElement(rootDir2Uuid, rootDir2Uuid, "user2", true, true, 0);
+        deleteElement(rootDir1Uuid, rootDir1Uuid, "user1", true, 0);
+        deleteElement(rootDir2Uuid, rootDir2Uuid, "user2", true, 0);
     }
 
     @Test
@@ -866,13 +840,13 @@ class DirectoryTest {
 
         // check user2 visible elements
         checkDirectoryContent(rootDirUuid, "user2", List.of(element1Attributes, element2Attributes));
-        deleteElement(element1Attributes.getElementUuid(), rootDirUuid, "user1", false, true, 0);
+        deleteElement(element1Attributes.getElementUuid(), rootDirUuid, "user1", false, 0);
         checkElementNotFound(element1Attributes.getElementUuid(), "user1");
 
-        deleteElement(element2Attributes.getElementUuid(), rootDirUuid, "user2", false, true, 0);
+        deleteElement(element2Attributes.getElementUuid(), rootDirUuid, "user2", false, 0);
         checkElementNotFound(element2Attributes.getElementUuid(), "user2");
 
-        deleteElement(rootDirUuid, rootDirUuid, "Doe", true, true, 0);
+        deleteElement(rootDirUuid, rootDirUuid, "Doe", true, 0);
         checkElementNotFound(rootDirUuid, "Doe");
     }
 
@@ -929,13 +903,13 @@ class DirectoryTest {
         // check user2 visible studies
         checkDirectoryContent(rootDirUuid, "user2", List.of(element1Attributes, element2Attributes));
 
-        deleteElement(element1Attributes.getElementUuid(), rootDirUuid, "user1", false, true, 0);
+        deleteElement(element1Attributes.getElementUuid(), rootDirUuid, "user1", false, 0);
         checkElementNotFound(element1Attributes.getElementUuid(), "user1");
 
-        deleteElement(element2Attributes.getElementUuid(), rootDirUuid, "user2", false, true, 0);
+        deleteElement(element2Attributes.getElementUuid(), rootDirUuid, "user2", false, 0);
         checkElementNotFound(element2Attributes.getElementUuid(), "user2");
 
-        deleteElement(rootDirUuid, rootDirUuid, "Doe", true, true, 0);
+        deleteElement(rootDirUuid, rootDirUuid, "Doe", true, 0);
         checkElementNotFound(rootDirUuid, "Doe");
     }
 
@@ -965,7 +939,7 @@ class DirectoryTest {
 
         assertNbElementsInRepositories(5);
 
-        deleteElement(rootDirUuid, rootDirUuid, "userId", true, true, 5);
+        deleteElement(rootDirUuid, rootDirUuid, "userId", true, 5);
 
         checkElementNotFound(rootDirUuid, "userId");
         checkElementNotFound(element1Attributes.getElementUuid(), "userId");
@@ -989,7 +963,7 @@ class DirectoryTest {
 
         assertNbElementsInRepositories(2);
 
-        renameElement(element1Attributes.getElementUuid(), rootDirUuid, "user1", "newElementName1", true);
+        renameElement(element1Attributes.getElementUuid(), rootDirUuid, "user1", "newElementName1");
         checkDirectoryContent(rootDirUuid, "userId", List.of(toElementAttributes(element1Attributes.getElementUuid(), "newElementName1", TYPE_01, "user1", null, element1Attributes.getCreationDate(),
                 element1Attributes.getLastModificationDate(), "user1")));
 
@@ -1008,7 +982,7 @@ class DirectoryTest {
         insertAndCheckSubElementInRootDir(rootDirUuid, element1Attributes);
 
         // Updating to same name should not send error
-        renameElement(element1Attributes.getElementUuid(), rootDirUuid, "user1", "elementName1", true);
+        renameElement(element1Attributes.getElementUuid(), rootDirUuid, "user1", "elementName1");
         checkDirectoryContent(rootDirUuid, "userId", List.of(toElementAttributes(element1Attributes.getElementUuid(), "elementName1", TYPE_01, "user1", null, element1Attributes.getCreationDate(),
                 element1Attributes.getLastModificationDate(), "user1")));
     }
@@ -1078,11 +1052,7 @@ class DirectoryTest {
         MessageHeaders headers = message.getHeaders();
         assertEquals("Doe", headers.get(HEADER_USER_ID));
 
-        List<DirectoryInfos> directoriesInfos = objectMapper.readValue(headers.get(HEADER_DIRECTORIES_INFOS, String.class), new TypeReference<>() { });
-        assertNotNull(directoriesInfos);
-        DirectoryInfos directoryInfos = directoriesInfos.stream().filter(directory -> rootDirUuid.equals(directory.uuid())).findFirst().orElse(null);
-        assertNotNull(directoryInfos);
-        assertTrue(directoryInfos.isRoot());
+        assertEquals(Set.of(rootDirUuid), notifiedUuids(headers, HEADER_DIRECTORY_UUIDS));
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
         assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
@@ -1149,9 +1119,9 @@ class DirectoryTest {
         res.sort(Comparator.comparing(ElementAttributes::getElementName));
         org.hamcrest.MatcherAssert.assertThat(res, new MatcherJson<>(objectMapper, List.of(element1Attributes, element2Attributes, element3Attributes)));
 
-        renameElement(element1Attributes.getElementUuid(), rootDirUuid, "user1", "newElementName1", true);
-        renameElement(element2Attributes.getElementUuid(), rootDirUuid, "user1", "newElementName2", true);
-        renameElement(element3Attributes.getElementUuid(), rootDirUuid, "user1", "newElementName3", true);
+        renameElement(element1Attributes.getElementUuid(), rootDirUuid, "user1", "newElementName1");
+        renameElement(element2Attributes.getElementUuid(), rootDirUuid, "user1", "newElementName2");
+        renameElement(element3Attributes.getElementUuid(), rootDirUuid, "user1", "newElementName3");
         res = getElements(List.of(element1Attributes.getElementUuid(), element2Attributes.getElementUuid(), element3Attributes.getElementUuid()), "user1", true, 200);
         assertEquals(3, res.size());
 
@@ -1257,9 +1227,9 @@ class DirectoryTest {
         res.sort(Comparator.comparing(ElementAttributes::getElementName));
         org.hamcrest.MatcherAssert.assertThat(res, new MatcherJson<>(objectMapper, List.of(element1Attributes, element2Attributes, element3Attributes)));
 
-        renameElement(element1Attributes.getElementUuid(), rootDirUuid, "user1", "newElementName1", true);
-        renameElement(element2Attributes.getElementUuid(), rootDirUuid, "user1", "newElementName2", true);
-        renameElement(element3Attributes.getElementUuid(), rootDirUuid, "user1", "newElementName3", true);
+        renameElement(element1Attributes.getElementUuid(), rootDirUuid, "user1", "newElementName1");
+        renameElement(element2Attributes.getElementUuid(), rootDirUuid, "user1", "newElementName2");
+        renameElement(element3Attributes.getElementUuid(), rootDirUuid, "user1", "newElementName3");
         res = getElements(List.of(element1Attributes.getElementUuid(), element2Attributes.getElementUuid(), element3Attributes.getElementUuid()), "user1", true, 200);
         assertEquals(3, res.size());
 
@@ -1428,7 +1398,7 @@ class DirectoryTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(List.of(referenceAttributes))))
             .andExpect(status().isOk());
-        testNotificationDirectory(parentDirectoryUuid, NotificationType.UPDATE_DIRECTORY, USER_ID);
+        testNotificationDirectory(parentDirectoryUuid, USER_ID);
     }
 
     @Test
@@ -1457,11 +1427,7 @@ class DirectoryTest {
         assertEquals("", new String(message.getPayload()));
         MessageHeaders headers = message.getHeaders();
         assertEquals(userId, headers.get(HEADER_USER_ID));
-        List<DirectoryInfos> directoriesInfos = objectMapper.readValue(headers.get(HEADER_DIRECTORIES_INFOS, String.class), new TypeReference<>() { });
-        assertNotNull(directoriesInfos);
-        DirectoryInfos directoryInfos = directoriesInfos.stream().filter(directory -> uuidNewRootDirectory.equals(directory.uuid())).findFirst().orElse(null);
-        assertNotNull(directoryInfos);
-        assertTrue(directoryInfos.isRoot());
+        assertEquals(Set.of(uuidNewRootDirectory), notifiedUuids(headers, HEADER_DIRECTORY_UUIDS));
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
         assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
@@ -1501,32 +1467,12 @@ class DirectoryTest {
         assertEquals(UPDATE_TYPE_ELEMENT_DELETE, headers.get(HEADER_UPDATE_TYPE));
         assertEquals(studyUuid, headers.get(HEADER_ELEMENT_UUID));
 
-        // Assert that the broker message has been sent a directory update request message
+        // Assert that the broker message has been sent a single directory update request message, with the error
         message = output.receive(TIMEOUT, directoryUpdateDestination);
         assertEquals("", new String(message.getPayload()));
         headers = message.getHeaders();
         assertEquals(userId, headers.get(HEADER_USER_ID));
-        List<DirectoryInfos> directoriesInfos = objectMapper.readValue(headers.get(HEADER_DIRECTORIES_INFOS, String.class), new TypeReference<>() { });
-        assertNotNull(directoriesInfos);
-        DirectoryInfos directoryInfos = directoriesInfos.stream().filter(directory -> uuidNewRootDirectory.equals(directory.uuid())).findFirst().orElse(null);
-        assertNotNull(directoryInfos);
-        assertTrue(directoryInfos.isRoot());
-        assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
-        assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
-        assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
-        assertEquals(headers.get(HEADER_ERROR), null);
-        assertEquals(List.of(studyName), headers.get(HEADER_ELEMENT_NAMES));
-
-        // Assert that the broker message has been sent a directory update request message
-        message = output.receive(TIMEOUT, directoryUpdateDestination);
-        assertEquals("", new String(message.getPayload()));
-        headers = message.getHeaders();
-        assertEquals(userId, headers.get(HEADER_USER_ID));
-        List<DirectoryInfos> directoriesInfos2 = objectMapper.readValue(headers.get(HEADER_DIRECTORIES_INFOS, String.class), new TypeReference<>() { });
-        assertNotNull(directoriesInfos2);
-        DirectoryInfos directoryInfos2 = directoriesInfos2.stream().filter(directory -> uuidNewRootDirectory.equals(directory.uuid())).findFirst().orElse(null);
-        assertNotNull(directoryInfos2);
-        assertTrue(directoryInfos2.isRoot());
+        assertEquals(Set.of(uuidNewRootDirectory), notifiedUuids(headers, HEADER_DIRECTORY_UUIDS));
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
         assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
@@ -1657,13 +1603,10 @@ class DirectoryTest {
         MessageHeaders headers = message.getHeaders();
         assertEquals(userId, headers.get(HEADER_USER_ID));
 
-        List<DirectoryInfos> directoriesInfos = objectMapper.readValue(headers.get(HEADER_DIRECTORIES_INFOS, String.class), new TypeReference<>() { });
-        assertNotNull(directoriesInfos);
-        DirectoryInfos directoryInfos = directoriesInfos.stream().filter(directory -> uuidNewRootDirectory.equals(directory.uuid())).findFirst().orElse(null);
-        assertNotNull(directoryInfos);
-        assertTrue(directoryInfos.isRoot());
+        assertEquals(Set.of(), notifiedUuids(headers, HEADER_DIRECTORY_UUIDS));
+        assertEquals(Set.of(uuidNewRootDirectory), notifiedUuids(headers, HEADER_CHANGED_ROOTS));
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
-        assertEquals(NotificationType.ADD_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
+        assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
 
         return newDirectoryAttributes;
@@ -1690,13 +1633,10 @@ class DirectoryTest {
         MessageHeaders headers = message.getHeaders();
         assertEquals(userId, headers.get(HEADER_USER_ID));
 
-        List<DirectoryInfos> directoriesInfos = objectMapper.readValue(headers.get(HEADER_DIRECTORIES_INFOS, String.class), new TypeReference<>() { });
-        assertNotNull(directoriesInfos);
-        DirectoryInfos directoryInfos = directoriesInfos.stream().filter(directory -> uuidNewRootDirectory.equals(directory.uuid())).findFirst().orElse(null);
-        assertNotNull(directoryInfos);
-        assertTrue(directoryInfos.isRoot());
+        assertEquals(Set.of(), notifiedUuids(headers, HEADER_DIRECTORY_UUIDS));
+        assertEquals(Set.of(uuidNewRootDirectory), notifiedUuids(headers, HEADER_CHANGED_ROOTS));
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
-        assertEquals(NotificationType.ADD_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
+        assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
 
         return uuidNewRootDirectory;
@@ -1729,7 +1669,7 @@ class DirectoryTest {
         return Collections.emptyList();
     }
 
-    private void insertSubElement(UUID parentDirectoryUUid, ElementAttributes subElementAttributes, boolean allowNewName, boolean parentIsRoot) throws Exception {
+    private void insertSubElement(UUID parentDirectoryUUid, ElementAttributes subElementAttributes, boolean allowNewName) throws Exception {
         // Insert a sub-element in a directory
         MvcResult response = mockMvc.perform(post("/v1/directories/" + parentDirectoryUUid + "/elements" + (allowNewName ? "?allowNewName=true" : ""))
                         .header("userId", subElementAttributes.getOwner())
@@ -1753,24 +1693,24 @@ class DirectoryTest {
         assertEquals("", new String(message.getPayload()));
         MessageHeaders headers = message.getHeaders();
 
-        List<DirectoryInfos> directoriesInfos = objectMapper.readValue(headers.get(HEADER_DIRECTORIES_INFOS, String.class), new TypeReference<>() { });
-        assertNotNull(directoriesInfos);
-        DirectoryInfos srcDirectoryInfos = directoriesInfos.stream().filter(directoryInfos -> parentDirectoryUUid.equals(directoryInfos.uuid())).findFirst().orElse(null);
-        assertNotNull(srcDirectoryInfos);
-        assertEquals(parentIsRoot, srcDirectoryInfos.isRoot());
+        assertTrue(notifiedUuids(headers, HEADER_DIRECTORY_UUIDS).contains(parentDirectoryUUid));
         assertEquals(subElementAttributes.getOwner(), headers.get(HEADER_USER_ID));
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
         assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
+
+        if (DIRECTORY.equals(subElementAttributes.getType())) {
+            assertSubdirectoriesChanged(headers, parentDirectoryUUid);
+        }
     }
 
     private void insertAndCheckSubElementInRootDir(UUID parentDirectoryUUid, ElementAttributes subElementAttributes) throws Exception {
-        insertSubElement(parentDirectoryUUid, subElementAttributes, false, true);
+        insertSubElement(parentDirectoryUUid, subElementAttributes, false);
         assertElementIsProperlyInserted(subElementAttributes);
     }
 
     private void insertAndCheckSubElement(UUID parentDirectoryUUid, ElementAttributes subElementAttributes) throws Exception {
-        insertSubElement(parentDirectoryUUid, subElementAttributes, false, false);
+        insertSubElement(parentDirectoryUUid, subElementAttributes, false);
         assertElementIsProperlyInserted(subElementAttributes);
     }
 
@@ -1783,7 +1723,7 @@ class DirectoryTest {
             .andExpect(resultMatcher);
     }
 
-    private void renameElement(UUID elementUuidToRename, UUID elementUuidHeader, String userId, String newName, boolean notifiedDirectoryIsRoot) throws Exception {
+    private void renameElement(UUID elementUuidToRename, UUID elementUuidHeader, String userId, String newName) throws Exception {
         mockMvc.perform(put(String.format("/v1/elements/%s", elementUuidToRename))
                 .header("userId", userId)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -1795,11 +1735,12 @@ class DirectoryTest {
         assertEquals("", new String(message.getPayload()));
         MessageHeaders headers = message.getHeaders();
 
-        List<DirectoryInfos> directoriesInfos = objectMapper.readValue(headers.get(HEADER_DIRECTORIES_INFOS, String.class), new TypeReference<>() { });
-        assertNotNull(directoriesInfos);
-        DirectoryInfos srcDirectoryInfos = directoriesInfos.stream().filter(directoryInfos -> elementUuidHeader.equals(directoryInfos.uuid())).findFirst().orElse(null);
-        assertNotNull(srcDirectoryInfos);
-        assertEquals(notifiedDirectoryIsRoot, srcDirectoryInfos.isRoot());
+        if (elementUuidToRename.equals(elementUuidHeader)) {
+            // a renamed root directory: the roots list changed
+            assertEquals(Set.of(elementUuidToRename), notifiedUuids(headers, HEADER_CHANGED_ROOTS));
+        } else {
+            assertEquals(Set.of(elementUuidHeader), notifiedUuids(headers, HEADER_DIRECTORY_UUIDS));
+        }
         assertEquals(userId, headers.get(HEADER_USER_ID));
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
         assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
@@ -1891,7 +1832,10 @@ class DirectoryTest {
                         .andExpect(status().is(expectedStatus.value()));
     }
 
-    private void deleteElement(UUID elementUuidToBeDeleted, UUID elementUuidHeader, String userId, boolean isRoot, boolean notifiedDirectoryIsRoot, int numberOfElements) throws Exception {
+    private void deleteElement(UUID elementUuidToBeDeleted, UUID elementUuidHeader, String userId, boolean isRoot, int numberOfElements) throws Exception {
+        boolean isSubdirectory = !isRoot && directoryElementRepository.findById(elementUuidToBeDeleted)
+            .map(element -> DIRECTORY.equals(element.getType()))
+            .orElse(false);
         mockMvc.perform(delete("/v1/elements/" + elementUuidToBeDeleted)
                 .header("userId", userId))
                         .andExpect(status().isOk());
@@ -1919,15 +1863,19 @@ class DirectoryTest {
         message = output.receive(TIMEOUT, directoryUpdateDestination);
         assertEquals("", new String(message.getPayload()));
         headers = message.getHeaders();
-        List<DirectoryInfos> directoriesInfos = objectMapper.readValue(headers.get(HEADER_DIRECTORIES_INFOS, String.class), new TypeReference<>() { });
-        assertNotNull(directoriesInfos);
-        DirectoryInfos srcDirectoryInfos = directoriesInfos.stream().filter(directoryInfos -> elementUuidHeader.equals(directoryInfos.uuid())).findFirst().orElse(null);
-        assertNotNull(srcDirectoryInfos);
-        assertEquals(notifiedDirectoryIsRoot, srcDirectoryInfos.isRoot());
+        if (isRoot) {
+            // a deleted root directory: the roots list changed
+            assertEquals(Set.of(elementUuidToBeDeleted), notifiedUuids(headers, HEADER_CHANGED_ROOTS));
+        } else {
+            assertTrue(notifiedUuids(headers, HEADER_DIRECTORY_UUIDS).contains(elementUuidHeader));
+            if (isSubdirectory) {
+                assertSubdirectoriesChanged(headers, elementUuidHeader);
+            }
+        }
         assertEquals(userId, headers.get(HEADER_USER_ID));
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
-        assertEquals(isRoot ? NotificationType.DELETE_DIRECTORY : NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
+        assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
     }
 
     private void checkRootDirectoryExists(String rootDirectoryName) throws Exception {
@@ -2031,10 +1979,7 @@ class DirectoryTest {
         Message<byte[]> message = output.receive(TIMEOUT, directoryUpdateDestination);
         assertEquals("", new String(message.getPayload()));
         MessageHeaders headers = message.getHeaders();
-        List<DirectoryInfos> directoriesInfos = objectMapper.readValue(headers.get(HEADER_DIRECTORIES_INFOS, String.class), new TypeReference<>() { });
-        assertNotNull(directoriesInfos);
-        DirectoryInfos srcDirectoryInfos = directoriesInfos.stream().filter(directoryInfos -> sourceDirectoryElementEntity.getParentId().equals(directoryInfos.uuid())).findFirst().orElse(null);
-        assertNotNull(srcDirectoryInfos);
+        assertEquals(Set.of(sourceDirectoryElementEntity.getParentId()), notifiedUuids(headers, HEADER_DIRECTORY_UUIDS));
         assertEquals("user1", headers.get(HEADER_USER_ID));
         assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
@@ -2053,7 +1998,7 @@ class DirectoryTest {
 
         // insert another new element having the same existing name, allowing duplication with a new name
         ElementAttributes element2Attributes = toElementAttributes(UUID.randomUUID(), elementName, TYPE_04, userId);
-        insertSubElement(rootDirUuid, element2Attributes, true, true);
+        insertSubElement(rootDirUuid, element2Attributes, true);
         // expecting "incremental name"
         element2Attributes.setElementName(elementName + "(1)");
         assertElementIsProperlyInserted(element2Attributes);
@@ -2145,7 +2090,7 @@ class DirectoryTest {
         mockMvc
                 .perform(head("/v1/elements?accessType=WRITE&ids={ids}&targetDirectoryUuid", subDirAttributes.getElementUuid()).header(USER_ID, USER_ID))
                 .andExpectAll(status().isOk()).andReturn();
-        deleteElement(subDirAttributes.getElementUuid(), uuidNewRootDirectory, "userId", false, true, 0);
+        deleteElement(subDirAttributes.getElementUuid(), uuidNewRootDirectory, "userId", false, 0);
     }
 
     @Test
@@ -2485,7 +2430,7 @@ class DirectoryTest {
         var mess = output.receive(TIMEOUT, directoryUpdateDestination);
         assertNotNull(mess);
         assertEquals(List.of(modifRootName), mess.getHeaders().get(HEADER_ELEMENT_NAMES));
-        assertEquals("[{\"uuid\":\"" + newRootDirectory.getElementUuid() + "\",\"isRoot\":true}]", mess.getHeaders().get(HEADER_DIRECTORIES_INFOS));
+        assertEquals(Set.of(newRootDirectory.getElementUuid()), notifiedUuids(mess.getHeaders(), HEADER_DIRECTORY_UUIDS));
         assertEquals(NotificationType.UPDATE_DIRECTORY, mess.getHeaders().get(HEADER_NOTIFICATION_TYPE));
         assertEquals(USER_ID, mess.getHeaders().get(HEADER_USER_ID));
 
@@ -2538,11 +2483,11 @@ class DirectoryTest {
         // create a root directory and an element
         ElementAttributes rootAttributes = directoryService.createRootDirectory(new RootDirectoryAttributes("root", userId, null, null, null, null), userId);
         ElementAttributes elementAttributes = DirectoryTestUtils.toElementAttributes(null, "element1", "TYPE", userId);
-        testNotificationDirectory(rootAttributes.getElementUuid(), NotificationType.ADD_DIRECTORY, userId);
+        testNotificationRoot(rootAttributes.getElementUuid(), userId);
 
         // create an element in root directory
         elementAttributes = directoryService.createElement(elementAttributes, rootAttributes.getElementUuid(), userId, false);
-        testNotificationDirectory(rootAttributes.getElementUuid(), NotificationType.UPDATE_DIRECTORY, userId);
+        testNotificationDirectory(rootAttributes.getElementUuid(), userId);
 
         ReferenceAttributes referenceAttributes1 = createElementReference(STUDY_NODE);
         ReferenceAttributes referenceAttributes2 = createElementReference(STUDY_NODE);
@@ -2554,7 +2499,7 @@ class DirectoryTest {
 
         elementAttributes.setReferences(List.of(referenceAttributes1, referenceAttributes2));
         checkDirectoryContent(rootAttributes.getElementUuid(), "userId", List.of(elementAttributes));
-        testNotificationDirectory(rootAttributes.getElementUuid(), NotificationType.UPDATE_DIRECTORY, userId);
+        testNotificationDirectory(rootAttributes.getElementUuid(), userId);
 
         // create a reference to the element with an existing id is forbidden
         mockMvc.perform(post(String.format("/v1/elements/%s/references", elementAttributes.getElementUuid()))
@@ -2570,7 +2515,7 @@ class DirectoryTest {
                 .content(objectMapper.writeValueAsString(List.of(referenceAttributes1))))
             .andExpect(status().isOk());
         checkDirectoryContent(rootAttributes.getElementUuid(), "userId", List.of(elementAttributes));
-        testNotificationDirectory(rootAttributes.getElementUuid(), NotificationType.UPDATE_DIRECTORY, userId);
+        testNotificationDirectory(rootAttributes.getElementUuid(), userId);
 
         // delete both references to the element in a single call
         SQLStatementCountValidator.reset();
@@ -2580,10 +2525,10 @@ class DirectoryTest {
             .andExpect(status().isOk());
 
         // check that the reference is created
-        assertRequestsCount(3, 0, 0, 1);
+        assertRequestsCount(2, 0, 0, 1);
         elementAttributes.setReferences(List.of());
         checkDirectoryContent(rootAttributes.getElementUuid(), "userId", List.of(elementAttributes));
-        testNotificationDirectory(rootAttributes.getElementUuid(), NotificationType.UPDATE_DIRECTORY, userId);
+        testNotificationDirectory(rootAttributes.getElementUuid(), userId);
     }
 
     @Test
@@ -2617,8 +2562,8 @@ class DirectoryTest {
         assertElementsStatusInRepository(DirectoryElementStatus.DELETING, subDirUuid, nestedElementUuid, siblingElementUuid);
         assertElementsStatusInRepository(CREATED, rootDirUuid);
 
-        // One notification per requested element: subDir itself (directory), rootDir (parent of siblingElement)
-        assertDirectoriesNotified(Set.of(subDirUuid, rootDirUuid), 2, USER_ID);
+        // One notification for the operation: rootDir (listing subDir and siblingElement), subDir (listing nestedElement)
+        assertDirectoriesNotified(Set.of(subDirUuid, rootDirUuid), 1, USER_ID);
 
         // The status is propagated to the DTOs returned by the API
         Map<UUID, DirectoryElementStatus> statusById = getElements(List.of(subDirUuid, nestedElementUuid, siblingElementUuid), USER_ID, true, 200).stream()
@@ -2650,33 +2595,43 @@ class DirectoryTest {
             MessageHeaders headers = message.getHeaders();
             assertEquals(userId, headers.get(HEADER_USER_ID));
             assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
-            List<DirectoryInfos> directoriesInfos = objectMapper.readValue(headers.get(HEADER_DIRECTORIES_INFOS, String.class), new TypeReference<>() { });
-            assertNotNull(directoriesInfos);
-            directoriesInfos.forEach(directoryInfos -> notifiedDirectoryUuids.add(directoryInfos.uuid()));
+            notifiedDirectoryUuids.addAll(notifiedUuids(headers, HEADER_DIRECTORY_UUIDS));
         }
         assertEquals(expectedDirectoryUuids, notifiedDirectoryUuids);
     }
 
-    private void testNotificationDirectory(UUID directoryUuid, NotificationType notificationType, String userId) throws JsonProcessingException {
+    private Set<UUID> notifiedUuids(MessageHeaders headers, String header) throws JsonProcessingException {
+        return objectMapper.readValue(headers.get(header, String.class), new TypeReference<>() { });
+    }
+
+    // A directory which gained or lost a subdirectory itself changed: it is listed in its parent's content, or in the roots list
+    private void assertSubdirectoriesChanged(MessageHeaders headers, UUID directoryUuid) throws JsonProcessingException {
+        UUID parentUuid = directoryElementRepository.findById(directoryUuid).orElseThrow().getParentId();
+        if (parentUuid == null) {
+            assertTrue(notifiedUuids(headers, HEADER_CHANGED_ROOTS).contains(directoryUuid));
+        } else {
+            assertTrue(notifiedUuids(headers, HEADER_DIRECTORY_UUIDS).contains(parentUuid));
+        }
+    }
+
+    private MessageHeaders receiveDirectoryChanged(String userId) {
         Message<byte[]> message = output.receive(TIMEOUT, directoryUpdateDestination);
         assertEquals("", new String(message.getPayload()));
         MessageHeaders headers = message.getHeaders();
         assertEquals(userId, headers.get(HEADER_USER_ID));
-
-        // Parse the new DirectoryInfos list format
-        List<DirectoryInfos> directoriesInfos = objectMapper.readValue(
-            headers.get(HEADER_DIRECTORIES_INFOS, String.class),
-            new TypeReference<>() { }
-        );
-        assertNotNull(directoriesInfos);
-        DirectoryInfos directoryInfos = directoriesInfos.stream()
-            .filter(d -> directoryUuid.equals(d.uuid()))
-            .findFirst()
-            .orElse(null);
-        assertNotNull(directoryInfos);
-
-        assertEquals(notificationType, headers.get(HEADER_NOTIFICATION_TYPE));
+        assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
+        return headers;
+    }
+
+    // the content of the directory changed
+    private void testNotificationDirectory(UUID directoryUuid, String userId) throws JsonProcessingException {
+        assertTrue(notifiedUuids(receiveDirectoryChanged(userId), HEADER_DIRECTORY_UUIDS).contains(directoryUuid));
+    }
+
+    // the root directory itself changed: the roots list changed
+    private void testNotificationRoot(UUID rootDirectoryUuid, String userId) throws JsonProcessingException {
+        assertTrue(notifiedUuids(receiveDirectoryChanged(userId), HEADER_CHANGED_ROOTS).contains(rootDirectoryUuid));
     }
 
     @Test
@@ -2685,15 +2640,15 @@ class DirectoryTest {
         String userId = "user";
 
         ElementAttributes rootAttributes = directoryService.createRootDirectory(new RootDirectoryAttributes("root", userId, null, null, null, null), userId);
-        testNotificationDirectory(rootAttributes.getElementUuid(), NotificationType.ADD_DIRECTORY, userId);
+        testNotificationRoot(rootAttributes.getElementUuid(), userId);
 
         ElementAttributes composite1Attributes = directoryService.createElement(
                 DirectoryTestUtils.toElementAttributes(null, "composite1", "ELEMENT", userId), rootAttributes.getElementUuid(), userId, false);
-        testNotificationDirectory(rootAttributes.getElementUuid(), NotificationType.UPDATE_DIRECTORY, userId);
+        testNotificationDirectory(rootAttributes.getElementUuid(), userId);
 
         ElementAttributes composite2Attributes = directoryService.createElement(
                 DirectoryTestUtils.toElementAttributes(null, "composite2", "ELEMENT", userId), rootAttributes.getElementUuid(), userId, false);
-        testNotificationDirectory(rootAttributes.getElementUuid(), NotificationType.UPDATE_DIRECTORY, userId);
+        testNotificationDirectory(rootAttributes.getElementUuid(), userId);
 
         // composite1 starts out referencing a study node
         ReferenceAttributes composite1ReferenceAttributes = createElementReference(STUDY_NODE);
@@ -2702,12 +2657,12 @@ class DirectoryTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(List.of(composite1ReferenceAttributes))))
                 .andExpect(status().isOk());
-        testNotificationDirectory(rootAttributes.getElementUuid(), NotificationType.UPDATE_DIRECTORY, userId);
+        testNotificationDirectory(rootAttributes.getElementUuid(), userId);
 
         // composite2 starts out referencing an existing network-modification composite
         ElementAttributes originModificationAttributes = directoryService.createElement(
                 DirectoryTestUtils.toElementAttributes(null, "originModification", "ELEMENT", userId), rootAttributes.getElementUuid(), userId, false);
-        testNotificationDirectory(rootAttributes.getElementUuid(), NotificationType.UPDATE_DIRECTORY, userId);
+        testNotificationDirectory(rootAttributes.getElementUuid(), userId);
         ReferenceContainer composite2ReferenceContainer = ReferenceContainer.builder().rootContainerId(UUID.randomUUID()).containerId(originModificationAttributes.getElementUuid()).build();
         ReferenceAttributes composite2ReferenceAttributes = new ReferenceAttributes(UUID.randomUUID(), composite2ReferenceContainer, ReferenceType.STUDY_NODE_NETWORK_MODIFICATION);
 
@@ -2716,12 +2671,12 @@ class DirectoryTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(List.of(composite2ReferenceAttributes))))
                 .andExpect(status().isOk());
-        testNotificationDirectory(rootAttributes.getElementUuid(), NotificationType.UPDATE_DIRECTORY, userId);
+        testNotificationDirectory(rootAttributes.getElementUuid(), userId);
 
         // a real network-modification composite, used as composite1's new reference target
         ElementAttributes targetModificationAttributes = directoryService.createElement(
                 DirectoryTestUtils.toElementAttributes(null, "targetModification", "ELEMENT", userId), rootAttributes.getElementUuid(), userId, false);
-        testNotificationDirectory(rootAttributes.getElementUuid(), NotificationType.UPDATE_DIRECTORY, userId);
+        testNotificationDirectory(rootAttributes.getElementUuid(), userId);
         UUID targetModificationUuid = targetModificationAttributes.getElementUuid();
 
         // composite1 reference moves from the study node to the network-modification composite
