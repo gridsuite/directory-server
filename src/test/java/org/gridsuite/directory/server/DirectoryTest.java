@@ -13,7 +13,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
 import com.google.common.collect.Iterables;
 import com.jparams.verifier.tostring.ToStringVerifier;
-import com.vladmihalcea.sql.SQLStatementCountValidator;
+import io.hypersistence.utils.jdbc.validator.SQLStatementCountValidator;
 import lombok.SneakyThrows;
 import okhttp3.HttpUrl;
 import okhttp3.mockwebserver.Dispatcher;
@@ -64,7 +64,6 @@ import java.util.*;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
-import static com.vladmihalcea.sql.SQLStatementCountValidator.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.gridsuite.directory.server.NotificationService.*;
 import static org.gridsuite.directory.server.dto.DirectoryElementStatus.CREATED;
@@ -72,6 +71,7 @@ import static org.gridsuite.directory.server.dto.ElementAttributes.toElementAttr
 import static org.gridsuite.directory.server.dto.ReferenceAttributes.ReferenceType.STUDY_NODE;
 import static org.gridsuite.directory.server.services.ConsumerService.HEADER_STUDY_UUID;
 import static org.gridsuite.directory.server.services.ConsumerService.UPDATE_TYPE_STUDY_CREATION_FINISHED;
+import static org.gridsuite.directory.server.utils.DatabaseQueryUtils.assertRequestsCount;
 import static org.gridsuite.directory.server.utils.DirectoryTestUtils.jsonResponse;
 import static org.gridsuite.directory.server.utils.DirectoryTestUtils.toElementAttributes;
 import static org.gridsuite.directory.server.utils.DirectoryTestUtils.toElementAttributesWithReferences;
@@ -1839,13 +1839,6 @@ class DirectoryTest {
     private void assertNbElementsInRepositories(int nbEntities, int nbElementsInfos) {
         assertEquals(nbEntities, directoryElementRepository.findAll().size());
         assertEquals(nbElementsInfos, Iterables.size(directoryElementInfosRepository.findAll()));
-    }
-
-    void assertRequestsCount(long select, long insert, long update, long delete) {
-        assertSelectCount(select);
-        assertInsertCount(insert);
-        assertUpdateCount(update);
-        assertDeleteCount(delete);
     }
 
     private void assertElementIsProperlyInserted(ElementAttributes elementAttributes) throws Exception {
