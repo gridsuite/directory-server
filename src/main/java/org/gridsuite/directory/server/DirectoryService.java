@@ -630,6 +630,15 @@ public class DirectoryService {
         return elements.stream().collect(Collectors.toMap(DirectoryElementEntity::getId, DirectoryElementEntity::getName));
     }
 
+    public Map<String, List<UUID>> getElementTypes(List<UUID> elementUuids, boolean strictMode) {
+        List<DirectoryElementEntity> elements = repositoryService.findAllByIdIn(elementUuids);
+        if (strictMode && elements.size() != elementUuids.stream().distinct().count()) {
+            throw DirectoryException.of(DIRECTORY_SOME_ELEMENTS_ARE_MISSING, "Some requested elements are missing");
+        }
+        return elements.stream().collect(Collectors.groupingBy(DirectoryElementEntity::getType,
+            Collectors.mapping(DirectoryElementEntity::getId, Collectors.toList())));
+    }
+
     public ElementAttributes getElement(UUID elementUuid) {
         return toElementAttributes(getDirectoryElementEntity(elementUuid));
     }

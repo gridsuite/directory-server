@@ -6,6 +6,7 @@
  */
 package org.gridsuite.directory.server;
 
+import co.elastic.clients.transport.rest5_client.low_level.Rest5Client;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -20,8 +21,7 @@ import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
-import org.apache.http.HttpHost;
-import org.elasticsearch.client.RestClient;
+import org.apache.hc.core5.http.HttpHost;
 import org.gridsuite.directory.server.dto.*;
 import org.gridsuite.directory.server.dto.ReferenceAttributes.ReferenceType;
 import org.gridsuite.directory.server.dto.elasticsearch.DirectoryElementInfos;
@@ -40,8 +40,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.cloud.stream.binder.test.InputDestination;
 import org.springframework.cloud.stream.binder.test.OutputDestination;
 import org.springframework.cloud.stream.binder.test.TestChannelBinderConfiguration;
@@ -127,7 +127,7 @@ class DirectoryTest {
     private static final String EMPTY_GROUPS_JSON = "[]";
 
     @Autowired
-    RestClient restClient;
+    Rest5Client restClient;
 
     @Autowired
     ObjectMapper objectMapper;
@@ -2420,16 +2420,43 @@ class DirectoryTest {
     void testConsumeCaseExportFinished() {
         UUID exportUuid = UUID.randomUUID();
         String userId = "user1";
-        String errorMessage = "test error";
         Map<String, Object> headers = new HashMap<>();
         headers.put(HEADER_USER_ID, userId);
         headers.put(HEADER_EXPORT_UUID, exportUuid.toString());
-        headers.put(HEADER_ERROR, errorMessage);
         Message<String> message = new GenericMessage<>("", headers);
         consumeService.consumeCaseExportFinished(message);
         var mess = output.receive(TIMEOUT, directoryUpdateDestination);
         assertNotNull(mess);
         assertEquals(exportUuid, mess.getHeaders().get(HEADER_EXPORT_UUID));
+        assertEquals(userId, mess.getHeaders().get(HEADER_USER_ID));
+        assertEquals(CASE_EXPORT_FINISHED, mess.getHeaders().get(HEADER_NOTIFICATION_TYPE));
+        assertNull(mess.getHeaders().get(HEADER_ERROR));
+        output.clear();
+    }
+
+    @Test
+    void testConsumeCaseExportFailed() {
+        UUID exportUuid = UUID.randomUUID();
+        String userId = "user1";
+        String errorMessage = "{\"server\":\"network-conversion-server\",\"detail\":\"Case export failed\"}";
+        Map<String, Object> headers = new HashMap<>();
+        headers.put(HEADER_USER_ID, userId);
+        headers.put(HEADER_EXPORT_UUID, exportUuid.toString());
+        headers.put(ConsumerService.HEADER_ERROR_MESSAGE, errorMessage);
+        consumeService.consumeCaseExportFailed(new GenericMessage<>(UUID.randomUUID().toString(), headers));
+        var mess = output.receive(TIMEOUT, directoryUpdateDestination);
+        assertNotNull(mess);
+        assertEquals(exportUuid, mess.getHeaders().get(HEADER_EXPORT_UUID));
+        assertEquals(userId, mess.getHeaders().get(HEADER_USER_ID));
+        assertEquals(CASE_EXPORT_FINISHED, mess.getHeaders().get(HEADER_NOTIFICATION_TYPE));
+        assertEquals(errorMessage, mess.getHeaders().get(HEADER_ERROR));
+
+        // without exception message header, a default error is sent
+        headers.remove(ConsumerService.HEADER_ERROR_MESSAGE);
+        consumeService.consumeCaseExportFailed(new GenericMessage<>(UUID.randomUUID().toString(), headers));
+        mess = output.receive(TIMEOUT, directoryUpdateDestination);
+        assertNotNull(mess);
+        assertEquals("Case export failed", mess.getHeaders().get(HEADER_ERROR));
         output.clear();
     }
 

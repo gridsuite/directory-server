@@ -9,6 +9,7 @@ package org.gridsuite.directory.server.services;
 import lombok.Setter;
 import org.gridsuite.directory.server.dto.UserGroupDTO;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestClient;
@@ -31,8 +32,8 @@ public class UserAdminService {
     private String userAdminServerBaseUri;
 
     @Autowired
-    public UserAdminService(RestClient restClient, RemoteServicesProperties remoteServicesProperties) {
-        this.userAdminServerBaseUri = remoteServicesProperties.getServiceUri("user-admin-server");
+    public UserAdminService(RestClient restClient, @Value("${gridsuite.services.user-admin-server.base-uri:http://user-admin-server/}") String userAdminServerBaseUri) {
+        this.userAdminServerBaseUri = userAdminServerBaseUri;
         this.restClient = restClient;
     }
 

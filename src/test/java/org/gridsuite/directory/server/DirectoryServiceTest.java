@@ -295,6 +295,47 @@ class DirectoryServiceTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
+    void getElementTypes(boolean strictMode) {
+        UUID thirdId = UUID.randomUUID();
+        DirectoryElementEntity e1 = new DirectoryElementEntity();
+        e1.setId(ELEMENT_ID_1);
+        e1.setType(TYPE_01);
+        DirectoryElementEntity e2 = new DirectoryElementEntity();
+        e2.setId(ELEMENT_ID_2);
+        e2.setType(TYPE_01);
+        DirectoryElementEntity e3 = new DirectoryElementEntity();
+        e3.setId(thirdId);
+        e3.setType(TYPE_02);
+        List<UUID> ids = List.of(ELEMENT_ID_1, ELEMENT_ID_2, thirdId, ELEMENT_ID_1);
+        when(directoryRepositoryService.findAllByIdIn(ids)).thenReturn(List.of(e1, e2, e3));
+
+        assertEquals(Map.of(TYPE_01, List.of(ELEMENT_ID_1, ELEMENT_ID_2), TYPE_02, List.of(thirdId)),
+            directoryService.getElementTypes(ids, strictMode));
+        verify(directoryRepositoryService).findAllByIdIn(ids);
+    }
+
+    @Test
+    void getElementTypesWithMissingElements() {
+        DirectoryElementEntity element = new DirectoryElementEntity();
+        element.setId(ELEMENT_ID_1);
+        element.setType(TYPE_01);
+        List<UUID> ids = List.of(ELEMENT_ID_1, ELEMENT_ID_2);
+        when(directoryRepositoryService.findAllByIdIn(ids)).thenReturn(List.of(element));
+
+        DirectoryException exception = assertThrows(DirectoryException.class, () -> directoryService.getElementTypes(ids, true));
+        assertEquals(DIRECTORY_SOME_ELEMENTS_ARE_MISSING, exception.getBusinessErrorCode());
+        assertEquals(Map.of(TYPE_01, List.of(ELEMENT_ID_1)), directoryService.getElementTypes(ids, false));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void getElementTypesWithNoElements(boolean strictMode) {
+        when(directoryRepositoryService.findAllByIdIn(List.of())).thenReturn(List.of());
+        assertEquals(Map.of(), directoryService.getElementTypes(List.of(), strictMode));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
     void getElementNames(Boolean strictMode) {
         DirectoryElementEntity e1 = new DirectoryElementEntity();
         e1.setId(ELEMENT_ID_1);
