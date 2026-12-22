@@ -81,14 +81,14 @@ public class DirectoryService {
         UUID parentUuid = repositoryService.getParentUuid(studyUuid);
         DirectoryElementEntity elementEntity = getDirectoryElementEntity(studyUuid);
         if (errorMessage != null && elementEntity.getName() != null) {
-            deleteElement(toElementAttributes(elementEntity), userId);
+            deleteElementWithNotif(studyUuid, userId);
         } else {
             elementEntity.setStatus(CREATED);
         }
         // At study creation, if the corresponding element doesn't exist here yet and doesn't have parent
         // then avoid sending a notification without directory
         if (parentUuid != null) {
-            notifyDirectoryHasChanged(new DirectoryUpdateInfos().contentUpdated(parentUuid), elementNames(elementEntity.getName()), userId, errorMessage, false);
+            notificationService.emitDirectoryChanged(DirectoryUpdateInfos.ofElement(elementEntity), userId, errorMessage);
         }
     }
 
@@ -110,11 +110,7 @@ public class DirectoryService {
         }
 
         // Here we know that parentDirectoryUuid can't be null
-        DirectoryUpdateInfos updateInfos = new DirectoryUpdateInfos().contentUpdated(parentDirectoryUuid);
-        if (DIRECTORY.equals(elementAttributes.getType())) {
-            subdirectoriesUpdated(updateInfos, parentDirectoryUuid);
-        }
-        notifyDirectoryHasChanged(updateInfos, elementEntity.getName(), userId);
+        notifyDirectoryHasChanged(addSubDirectoriesCountUpdate(DirectoryUpdateInfos.ofElement(elementEntity), elementEntity), userId);
 
         return toElementAttributesWithReferences(elementEntity);
     }
@@ -137,11 +133,7 @@ public class DirectoryService {
         DirectoryElementEntity elementEntity = insertElement(elementAttributes, parentDirectoryUuid, userId, true);
 
         // Here we know that parentDirectoryUuid can't be null
-        DirectoryUpdateInfos updateInfos = new DirectoryUpdateInfos().contentUpdated(parentDirectoryUuid);
-        if (DIRECTORY.equals(elementType)) {
-            subdirectoriesUpdated(updateInfos, parentDirectoryUuid);
-        }
-        notifyDirectoryHasChanged(updateInfos, elementEntity.getName(), userId);
+        notifyDirectoryHasChanged(addSubDirectoriesCountUpdate(DirectoryUpdateInfos.ofElement(elementEntity), elementEntity), userId);
 
         return toElementAttributes(elementEntity);
     }
@@ -213,12 +205,12 @@ public class DirectoryService {
         }
 
         assertRootDirectoryNotExist(rootDirectoryAttributes.getElementName());
-        ElementAttributes elementAttributes = toElementAttributes(insertElement(toElementAttributes(rootDirectoryAttributes), null));
-        UUID elementUuid = elementAttributes.getElementUuid();
+        DirectoryElementEntity elementEntity = insertElement(toElementAttributes(rootDirectoryAttributes), null);
+        UUID elementUuid = elementEntity.getId();
         permissionService.grantOwnerManagePermission(elementUuid, userId);
         permissionService.grantWritePermissionToAllUsers(elementUuid);
-        notifyDirectoryHasChanged(new DirectoryUpdateInfos().rootUpdated(elementUuid), elementAttributes.getElementName(), userId);
-        return elementAttributes;
+        notifyDirectoryHasChanged(DirectoryUpdateInfos.ofElement(elementEntity), userId);
+        return toElementAttributes(elementEntity);
     }
 
     @Transactional
@@ -364,7 +356,7 @@ public class DirectoryService {
 
         DirectoryElementEntity elementEntity = repositoryService.saveElement(directoryElement.update(newElementAttributes));
 
-        notifyDirectoryHasChanged(new DirectoryUpdateInfos().elementUpdated(elementEntity), elementEntity.getName(), userId);
+        notifyDirectoryHasChanged(DirectoryUpdateInfos.ofElement(elementEntity), userId);
     }
 
     @Transactional
@@ -381,7 +373,7 @@ public class DirectoryService {
             }
             directoryElementEntity.addReference(createReferenceEntity(referenceAttributes));
         }
-        notifyDirectoryHasChanged(new DirectoryUpdateInfos().elementUpdated(directoryElementEntity), directoryElementEntity.getName(), userId);
+        notifyDirectoryHasChanged(DirectoryUpdateInfos.ofElement(directoryElementEntity), userId);
     }
 
     private ReferenceEmbeddable createReferenceEntity(ReferenceAttributes referenceAttributes) {
@@ -405,21 +397,21 @@ public class DirectoryService {
             reference.setReferenceContainer(createReferencePathEntity(referenceAttributes.getReferenceContainer()));
             reference.setReferenceType(referenceAttributes.getReferenceType().name());
         });
-        notifyDirectoryHasChanged(new DirectoryUpdateInfos().elementUpdated(directoryElementEntity), directoryElementEntity.getName(), userId);
+        notifyDirectoryHasChanged(DirectoryUpdateInfos.ofElement(directoryElementEntity), userId);
     }
 
     @Transactional
     public void deleteElementReferences(UUID elementUuid, List<UUID> referenceUuids, String userId) {
         DirectoryElementEntity directoryElementEntity = getDirectoryElementEntity(elementUuid);
         referenceUuids.forEach(directoryElementEntity::removeReference);
-        notifyDirectoryHasChanged(new DirectoryUpdateInfos().elementUpdated(directoryElementEntity), directoryElementEntity.getName(), userId);
+        notifyDirectoryHasChanged(DirectoryUpdateInfos.ofElement(directoryElementEntity), userId);
     }
 
     @Transactional
     public void elementUpdatedNotification(UUID elementUuid, Instant lastModificationDate, String lastModifiedBy, boolean onlyMetadata) {
         DirectoryElementEntity elementToUpdate = getDirectoryElementEntity(elementUuid);
         if (onlyMetadata) {
-            notifyDirectoryHasChanged(new DirectoryUpdateInfos().elementUpdated(elementToUpdate), elementToUpdate.getName(), lastModifiedBy);
+            notifyDirectoryHasChanged(DirectoryUpdateInfos.ofElement(elementToUpdate), lastModifiedBy);
         } else {
             elementToUpdate.updateModificationAttributes(lastModifiedBy, lastModificationDate);
         }
@@ -435,62 +427,38 @@ public class DirectoryService {
         }
     }
 
-    private record MovedElement(UUID elementUuid, UUID parentDirectoryUuid, String elementName, boolean isDirectory) { }
-
     @Transactional
     public void moveElementsDirectory(List<UUID> elementsUuids, UUID newDirectoryUuid, String userId) {
         validateNewDirectory(newDirectoryUuid);
 
-        List<MovedElement> movedElements = elementsUuids.stream()
-                .map(uuid -> moveElementDirectory(getDirectoryElementEntity(uuid), newDirectoryUuid, userId))
-                .filter(Objects::nonNull)
-                .toList();
+        DirectoryUpdateInfos updateInfos = DirectoryUpdateInfos.ofDirectory(newDirectoryUuid);
+        elementsUuids.forEach(uuid -> moveElementDirectory(getDirectoryElementEntity(uuid), newDirectoryUuid, updateInfos, userId));
 
-        if (movedElements.isEmpty()) {
-            return;
+        if (!updateInfos.getElementUuids().isEmpty()) {
+            notifyDirectoryHasChanged(updateInfos, userId);
         }
-        DirectoryUpdateInfos updateInfos = new DirectoryUpdateInfos().contentUpdated(newDirectoryUuid);
-        movedElements.forEach(e -> {
-            if (e.parentDirectoryUuid() == null) {
-                updateInfos.rootUpdated(e.elementUuid()); // a moved root directory is no longer a root
-            } else {
-                updateInfos.contentUpdated(e.parentDirectoryUuid());
-            }
-        });
-        boolean isDirectoryMoving = movedElements.stream().anyMatch(MovedElement::isDirectory);
-        if (isDirectoryMoving) {
-            // the old and new parents gained or lost subdirectories
-            movedElements.stream()
-                .filter(MovedElement::isDirectory)
-                .map(MovedElement::parentDirectoryUuid)
-                .filter(Objects::nonNull)
-                .forEach(directoryUuid -> subdirectoriesUpdated(updateInfos, directoryUuid));
-            subdirectoriesUpdated(updateInfos, newDirectoryUuid);
-        }
-        notifyDirectoryHasChanged(updateInfos, movedElements.stream().map(MovedElement::elementName).toList(), userId, null, isDirectoryMoving);
     }
 
-    private MovedElement moveElementDirectory(DirectoryElementEntity element, UUID newDirectoryUuid, String userId) {
+    private void moveElementDirectory(DirectoryElementEntity element, UUID newDirectoryUuid, DirectoryUpdateInfos updateInfos, String userId) {
 
         if (Objects.equals(element.getParentId(), newDirectoryUuid)) { // Same directory ?
-            return null;
+            return;
         }
 
-        UUID oldParentDirectoryUuid = element.getParentId();
-        boolean isDirectory = DIRECTORY.equals(element.getType());
-        List<DirectoryElementEntity> descendents = isDirectory ? repositoryService.findAllDescendants(element.getId()).stream().toList() : List.of();
+        List<DirectoryElementEntity> descendents = DIRECTORY.equals(element.getType()) ? repositoryService.findAllDescendants(element.getId()).stream().toList() : List.of();
 
         // validate move elements
         validateElementForMove(element, newDirectoryUuid, descendents.stream().map(DirectoryElementEntity::getId).collect(Collectors.toSet()), userId);
 
+        // the element leaves its old parent, or the roots list
+        addSubDirectoriesCountUpdate(updateInfos.addElement(element), element);
+
         // we update the parent of the moving element
         updateElementParentDirectory(element, newDirectoryUuid);
+        addSubDirectoriesCountUpdate(updateInfos, element);
 
         // reindex descendents
         repositoryService.reindexElements(descendents);
-
-        return new MovedElement(element.getId(), oldParentDirectoryUuid, element.getName(), isDirectory);
-
     }
 
     private void validateElementForMove(DirectoryElementEntity element, UUID newDirectoryUuid, Set<UUID> descendentsUuids, String userId) {
@@ -532,15 +500,9 @@ public class DirectoryService {
     }
 
     private void deleteElementWithNotif(UUID elementUuid, String userId) {
-        ElementAttributes elementAttributes = getElement(elementUuid);
-
-        UUID parentUuid = repositoryService.getParentUuid(elementUuid);
-        deleteElement(elementAttributes, userId);
-        DirectoryUpdateInfos updateInfos = new DirectoryUpdateInfos().elementUpdated(elementUuid, parentUuid);
-        if (parentUuid != null && DIRECTORY.equals(elementAttributes.getType())) {
-            subdirectoriesUpdated(updateInfos, parentUuid);
-        }
-        notifyDirectoryHasChanged(updateInfos, elementAttributes.getElementName(), userId);
+        DirectoryElementEntity elementEntity = getDirectoryElementEntity(elementUuid);
+        deleteElement(toElementAttributes(elementEntity), userId);
+        notifyDirectoryHasChanged(addSubDirectoriesCountUpdate(DirectoryUpdateInfos.ofElement(elementEntity), elementEntity), userId);
     }
 
     private void deleteElement(ElementAttributes elementAttributes, String userId) {
@@ -579,7 +541,7 @@ public class DirectoryService {
             .forEach(elementUuid -> notificationService.emitDeletedElement(elementUuid, userId));
 
         // sending directory update notification
-        notifyDirectoryHasChanged(new DirectoryUpdateInfos().contentUpdated(parentDirectoryUuid), null, userId);
+        notifyDirectoryHasChanged(DirectoryUpdateInfos.ofDirectory(parentDirectoryUuid), userId);
     }
 
     /***
@@ -693,8 +655,7 @@ public class DirectoryService {
         NotificationType notification = NotificationType.valueOf(notificationName.toUpperCase());
 
         if (notification == NotificationType.UPDATE_DIRECTORY) {
-            DirectoryElementEntity element = getDirectoryElementEntity(elementUuid);
-            notifyDirectoryHasChanged(new DirectoryUpdateInfos().elementUpdated(element), element.getName(), userId);
+            notifyDirectoryHasChanged(DirectoryUpdateInfos.ofElement(getDirectoryElementEntity(elementUuid)), userId);
         } else {
             throw new IllegalArgumentException(String.format("The notification type '%s' is unknown", notification.name()));
         }
@@ -738,21 +699,16 @@ public class DirectoryService {
         return parentDirectoryUuid;
     }
 
-    // A directory which gained or lost a subdirectory was itself updated: its subdirectories count is one of its attributes
-    private DirectoryUpdateInfos subdirectoriesUpdated(DirectoryUpdateInfos updateInfos, UUID directoryUuid) {
-        return updateInfos.elementUpdated(directoryUuid, repositoryService.getParentUuid(directoryUuid));
+    // When a directory enters or leaves its parent, the parent itself is updated: its subdirectories count is one of its attributes
+    private DirectoryUpdateInfos addSubDirectoriesCountUpdate(DirectoryUpdateInfos updateInfos, DirectoryElementEntity element) {
+        if (DIRECTORY.equals(element.getType()) && element.getParentId() != null) {
+            updateInfos.addParentDirectory(getDirectoryElementEntity(element.getParentId()));
+        }
+        return updateInfos;
     }
 
-    private static List<String> elementNames(String elementName) {
-        return elementName != null ? List.of(elementName) : null;
-    }
-
-    private void notifyDirectoryHasChanged(DirectoryUpdateInfos updateInfos, String elementName, String userId) {
-        notifyDirectoryHasChanged(updateInfos, elementNames(elementName), userId, null, false);
-    }
-
-    private void notifyDirectoryHasChanged(DirectoryUpdateInfos updateInfos, List<String> elementNames, String userId, String error, boolean isDirectoryMoving) {
-        notificationService.emitDirectoryChanged(updateInfos, elementNames, userId, error, isDirectoryMoving);
+    private void notifyDirectoryHasChanged(DirectoryUpdateInfos updateInfos, String userId) {
+        notificationService.emitDirectoryChanged(updateInfos, userId, null);
     }
 
     /**
@@ -782,10 +738,9 @@ public class DirectoryService {
         String owner = getElement(directoryUuid).getOwner();
         permissionService.updateDirectoryPermissions(directoryUuid, permissions, owner);
         // the directory itself changed: if read permission is removed, it should be hidden from not permitted users
-        DirectoryUpdateInfos updateInfos = new DirectoryUpdateInfos()
-            .elementUpdated(getDirectoryElementEntity(directoryUuid))
-            .contentUpdated(directoryUuid);
-        notifyDirectoryHasChanged(updateInfos, null, userId);
+        DirectoryUpdateInfos updateInfos = DirectoryUpdateInfos.ofElement(getDirectoryElementEntity(directoryUuid))
+            .addDirectory(directoryUuid);
+        notifyDirectoryHasChanged(updateInfos, userId);
     }
 
     @Transactional
@@ -808,12 +763,9 @@ public class DirectoryService {
         if (requestedElements.isEmpty()) {
             return;
         }
-        // the updated elements are listed in their parent's content (or the roots list), their descendants in their directories
         DirectoryUpdateInfos updateInfos = new DirectoryUpdateInfos();
-        requestedElements.forEach(updateInfos::elementUpdated);
-        Stream.concat(requestedElements.stream(), descendants.stream())
-                .filter(element -> DIRECTORY.equals(element.getType()))
-                .forEach(directory -> updateInfos.contentUpdated(directory.getId()));
-        notifyDirectoryHasChanged(updateInfos, null, userId);
+        requestedElements.forEach(updateInfos::addElement);
+        descendants.forEach(updateInfos::addParentDirectory);
+        notifyDirectoryHasChanged(updateInfos, userId);
     }
 }

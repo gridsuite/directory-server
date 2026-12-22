@@ -10,48 +10,63 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import org.gridsuite.directory.server.repository.DirectoryElementEntity;
 
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
 /**
+ * What one operation updated, sent as the payload of a single directory update notification.
+ *
  * @author Hugo Marcellin <hugo.marcelin at rte-france.com>
- * What one operation updated, sent as a single directory update notification: the directories whose content changed,
- * and the root directories which themselves changed (created, deleted, updated, moved, subdirectories), meaning the
- * roots list changed.
  */
 @Getter
 @EqualsAndHashCode
 public class DirectoryUpdateInfos {
+    /** directories whose content changed: their listing must be refetched */
     private final Set<UUID> directoryUuids = new LinkedHashSet<>();
+    /** root directories which themselves changed (created, deleted, updated, moved, subdirectories): the roots list must be refetched */
     private final Set<UUID> changedRoots = new LinkedHashSet<>();
+    /** the elements created, updated, moved or deleted */
+    private final Set<UUID> elementUuids = new LinkedHashSet<>();
+    private final List<String> elementNames = new ArrayList<>();
 
     /**
      * An element was added to, removed from or updated in this directory.
      */
-    public DirectoryUpdateInfos contentUpdated(UUID directoryUuid) {
+    public DirectoryUpdateInfos addDirectory(UUID directoryUuid) {
         directoryUuids.add(Objects.requireNonNull(directoryUuid));
         return this;
     }
 
-    public DirectoryUpdateInfos rootUpdated(UUID rootDirectoryUuid) {
-        changedRoots.add(Objects.requireNonNull(rootDirectoryUuid));
-        return this;
+    /**
+     * The element was created, updated, moved or deleted.
+     */
+    public DirectoryUpdateInfos addElement(DirectoryElementEntity element) {
+        elementUuids.add(element.getId());
+        elementNames.add(element.getName());
+        return addParentDirectory(element);
     }
 
     /**
-     * The element itself was updated: it is listed in its parent's content, or in the roots list.
+     * The parent directory lists the element: its content changed. A root directory has no parent: the roots list changed.
      */
-    public DirectoryUpdateInfos elementUpdated(UUID elementUuid, UUID parentUuid) {
-        return parentUuid == null ? rootUpdated(elementUuid) : contentUpdated(parentUuid);
+    public DirectoryUpdateInfos addParentDirectory(DirectoryElementEntity element) {
+        if (element.getParentId() == null) {
+            changedRoots.add(element.getId());
+        } else {
+            directoryUuids.add(element.getParentId());
+        }
+        return this;
     }
 
-    public DirectoryUpdateInfos elementUpdated(DirectoryElementEntity element) {
-        return elementUpdated(element.getId(), element.getParentId());
+    public static DirectoryUpdateInfos ofDirectory(UUID directoryUuid) {
+        return new DirectoryUpdateInfos().addDirectory(directoryUuid);
     }
 
-    public boolean isEmpty() {
-        return directoryUuids.isEmpty() && changedRoots.isEmpty();
+    public static DirectoryUpdateInfos ofElement(DirectoryElementEntity element) {
+        return new DirectoryUpdateInfos().addElement(element);
     }
 }

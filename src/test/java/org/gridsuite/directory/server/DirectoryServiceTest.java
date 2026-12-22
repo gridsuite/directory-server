@@ -121,7 +121,7 @@ class DirectoryServiceTest {
         verify(notificationService, times(1)).emitDeletedElement(element2.getId(), "user1");
         verify(notificationService, times(1)).emitDeletedElement(element0.getId(), "user1");
         // notification for updated directory
-        verify(notificationService, times(1)).emitDirectoryChanged(new DirectoryUpdateInfos().contentUpdated(parentDirectoryUuid), null, "user1", null, false);
+        verify(notificationService, times(1)).emitDirectoryChanged(DirectoryUpdateInfos.ofDirectory(parentDirectoryUuid), "user1", null);
         verifyNoMoreInteractions(notificationService);
     }
 
@@ -176,31 +176,34 @@ class DirectoryServiceTest {
         ElementAttributes subDirectoryElementAttributes = toElementAttributes(null, "subDir", DIRECTORY, "user1");
         UUID subDirUuid = directoryService.createElement(subDirectoryElementAttributes, dirUuid, "user1", false).getElementUuid();
 
-        verify(notificationService, times(1)).emitDirectoryChanged(new DirectoryUpdateInfos().rootUpdated(rootUuid), List.of("root"), "user1", null, false);
-        verify(notificationService, times(1)).emitDirectoryChanged(new DirectoryUpdateInfos().rootUpdated(root2Uuid), List.of("root2"), "user1", null, false);
+        verify(notificationService, times(1)).emitDirectoryChanged(DirectoryUpdateInfos.ofElement(createElementEntity(rootUuid, null, "root")), "user1", null);
+        verify(notificationService, times(1)).emitDirectoryChanged(DirectoryUpdateInfos.ofElement(createElementEntity(root2Uuid, null, "root2")), "user1", null);
         // "dir" created in root, which gained a subdirectory
-        verify(notificationService, times(1)).emitDirectoryChanged(new DirectoryUpdateInfos().contentUpdated(rootUuid).rootUpdated(rootUuid), List.of("dir"), "user1", null, false);
+        verify(notificationService, times(1)).emitDirectoryChanged(DirectoryUpdateInfos.ofElement(createElementEntity(dirUuid, rootUuid, "dir"))
+            .addParentDirectory(createElementEntity(rootUuid, null, "root")), "user1", null);
         // "subDir" created in dir, which gained a subdirectory: listed in root
-        verify(notificationService, times(1)).emitDirectoryChanged(new DirectoryUpdateInfos().contentUpdated(dirUuid).contentUpdated(rootUuid), List.of("subDir"), "user1", null, false);
+        verify(notificationService, times(1)).emitDirectoryChanged(DirectoryUpdateInfos.ofElement(createElementEntity(subDirUuid, dirUuid, "subDir"))
+            .addDirectory(rootUuid), "user1", null);
 
         ElementAttributes elementAttributes1 = toElementAttributes(null, "element1", "TYPE1", "user1");
         UUID elementUuid1 = directoryService.createElement(elementAttributes1, subDirUuid, "user1", false).getElementUuid();
-        verify(notificationService, times(1)).emitDirectoryChanged(new DirectoryUpdateInfos().contentUpdated(subDirUuid), List.of("element1"), "user1", null, false);
+        verify(notificationService, times(1)).emitDirectoryChanged(DirectoryUpdateInfos.ofElement(createElementEntity(elementUuid1, subDirUuid, "element1")), "user1", null);
 
         ElementAttributes elementAttributes2 = toElementAttributes(null, "element2", "TYPE2", "user1");
         UUID elementUuid2 = directoryService.createElement(elementAttributes2, subDirUuid, "user1", false).getElementUuid();
-        verify(notificationService, times(1)).emitDirectoryChanged(new DirectoryUpdateInfos().contentUpdated(subDirUuid), List.of("element2"), "user1", null, false);
+        verify(notificationService, times(1)).emitDirectoryChanged(DirectoryUpdateInfos.ofElement(createElementEntity(elementUuid2, subDirUuid, "element2")), "user1", null);
 
         ElementAttributes elementAttributes3 = toElementAttributes(null, "element3", "TYPE3", "user1");
         UUID elementUuid3 = directoryService.createElement(elementAttributes3, subDirUuid, "user1", false).getElementUuid();
-        verify(notificationService, times(1)).emitDirectoryChanged(new DirectoryUpdateInfos().contentUpdated(subDirUuid), List.of("element3"), "user1", null, false);
+        verify(notificationService, times(1)).emitDirectoryChanged(DirectoryUpdateInfos.ofElement(createElementEntity(elementUuid3, subDirUuid, "element3")), "user1", null);
 
         // we move element1 and element2 from subDir to dir
         reset(directoryElementRepository);
 
         directoryService.moveElementsDirectory(List.of(elementUuid1, elementUuid2), dirUuid, "user1");
-        verify(notificationService, times(1)).emitDirectoryChanged(new DirectoryUpdateInfos().contentUpdated(subDirUuid).contentUpdated(dirUuid),
-            List.of("element1", "element2"), "user1", null, false);
+        verify(notificationService, times(1)).emitDirectoryChanged(DirectoryUpdateInfos.ofDirectory(dirUuid)
+            .addElement(createElementEntity(elementUuid1, subDirUuid, "element1"))
+            .addElement(createElementEntity(elementUuid2, subDirUuid, "element2")), "user1", null);
 
         Optional<DirectoryElementEntity> elementEntity1 = directoryElementRepository.findById(elementUuid1);
         Optional<DirectoryElementEntity> elementEntity2 = directoryElementRepository.findById(elementUuid2);
@@ -216,8 +219,10 @@ class DirectoryServiceTest {
         reset(directoryElementRepository);
         directoryService.moveElementsDirectory(List.of(dirUuid), root2Uuid, "user1");
         // root and root2 lost and gained a subdirectory
-        verify(notificationService, times(1)).emitDirectoryChanged(new DirectoryUpdateInfos().contentUpdated(rootUuid).contentUpdated(root2Uuid).rootUpdated(rootUuid).rootUpdated(root2Uuid),
-            List.of("dir"), "user1", null, true);
+        verify(notificationService, times(1)).emitDirectoryChanged(DirectoryUpdateInfos.ofDirectory(root2Uuid)
+            .addElement(createElementEntity(dirUuid, rootUuid, "dir"))
+            .addParentDirectory(createElementEntity(rootUuid, null, "root"))
+            .addParentDirectory(createElementEntity(root2Uuid, null, "root2")), "user1", null);
         Optional<DirectoryElementEntity> dirEntity = directoryElementRepository.findById(dirUuid);
         assertTrue(dirEntity.isPresent());
         assertEquals(root2Uuid, dirEntity.get().getParentId());
@@ -264,14 +269,14 @@ class DirectoryServiceTest {
 
         // create first element "element1"
         ElementAttributes elementAttributes = toElementAttributes(null, "element1", "TYPE1", "user1");
-        directoryService.createElement(elementAttributes, rootUuid, "user1", true);
-        verify(notificationService, times(1)).emitDirectoryChanged(new DirectoryUpdateInfos().contentUpdated(rootUuid), List.of(elementAttributes.getElementName()),
-            "user1", null, false);
+        UUID elementUuid = directoryService.createElement(elementAttributes, rootUuid, "user1", true).getElementUuid();
+        verify(notificationService, times(1)).emitDirectoryChanged(DirectoryUpdateInfos.ofElement(createElementEntity(elementUuid, rootUuid, elementAttributes.getElementName())),
+            "user1", null);
 
         // create second element "element1" renamed "element1(1)"
-        directoryService.createElement(elementAttributes, rootUuid, "user1", true);
-        verify(notificationService, times(1)).emitDirectoryChanged(new DirectoryUpdateInfos().contentUpdated(rootUuid), List.of(elementAttributes.getElementName() + "(1)"),
-            "user1", null, false);
+        UUID renamedElementUuid = directoryService.createElement(elementAttributes, rootUuid, "user1", true).getElementUuid();
+        verify(notificationService, times(1)).emitDirectoryChanged(DirectoryUpdateInfos.ofElement(createElementEntity(renamedElementUuid, rootUuid, elementAttributes.getElementName() + "(1)")),
+            "user1", null);
 
         verifyNoMoreInteractions(notificationService);
     }
@@ -285,13 +290,13 @@ class DirectoryServiceTest {
         // create first element "element1"
         ElementAttributes elementAttributes = toElementAttributes(null, "element1", "TYPE1", "user1");
         ElementAttributes newElementAttributes = directoryService.createElement(elementAttributes, rootUuid, "user1", true);
-        verify(notificationService, times(1)).emitDirectoryChanged(new DirectoryUpdateInfos().contentUpdated(rootUuid), List.of(elementAttributes.getElementName()),
-            "user1", null, false);
+        verify(notificationService, times(1)).emitDirectoryChanged(DirectoryUpdateInfos.ofElement(createElementEntity(newElementAttributes.getElementUuid(), rootUuid, elementAttributes.getElementName())),
+            "user1", null);
 
         // duplicate "element1" renamed "element1(1)"
-        directoryService.duplicateElement(newElementAttributes.getElementUuid(), UUID.randomUUID(), rootUuid, CREATED, "user1");
-        verify(notificationService, times(1)).emitDirectoryChanged(new DirectoryUpdateInfos().contentUpdated(rootUuid), List.of(elementAttributes.getElementName() + "(1)"),
-            "user1", null, false);
+        UUID duplicatedElementUuid = directoryService.duplicateElement(newElementAttributes.getElementUuid(), UUID.randomUUID(), rootUuid, CREATED, "user1").getElementUuid();
+        verify(notificationService, times(1)).emitDirectoryChanged(DirectoryUpdateInfos.ofElement(createElementEntity(duplicatedElementUuid, rootUuid, elementAttributes.getElementName() + "(1)")),
+            "user1", null);
 
         verifyNoMoreInteractions(notificationService);
     }
@@ -405,5 +410,13 @@ class DirectoryServiceTest {
 
         // verify repository is called
         verify(directoryRepositoryService, times(1)).findAllByIdIn(elementIds);
+    }
+
+    private static DirectoryElementEntity createElementEntity(UUID id, UUID parentId, String name) {
+        DirectoryElementEntity element = new DirectoryElementEntity();
+        element.setId(id);
+        element.setParentId(parentId);
+        element.setName(name);
+        return element;
     }
 }

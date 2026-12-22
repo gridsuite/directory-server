@@ -507,12 +507,12 @@ class DirectoryTest {
 
         // assert that the broker message has been sent a root directory creation request message
         Message<byte[]> message = output.receive(TIMEOUT, directoryUpdateDestination);
-        assertEquals("", new String(message.getPayload()));
+        DirectoryUpdateInfos updateInfos = getDirectoryUpdateInfos(message);
         MessageHeaders headers = message.getHeaders();
         assertEquals("Doe", headers.get(HEADER_USER_ID));
 
-        assertEquals(Set.of(directory21UUID, rootDir10Uuid), notifiedUuids(headers, HEADER_DIRECTORY_UUIDS));
-        assertEquals(Set.of(), notifiedUuids(headers, HEADER_CHANGED_ROOTS));
+        assertEquals(Set.of(directory21UUID, rootDir10Uuid), updateInfos.getDirectoryUuids());
+        assertEquals(Set.of(), updateInfos.getChangedRoots());
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
         assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
@@ -617,18 +617,17 @@ class DirectoryTest {
         insertAndCheckSubElement(directory21UUID, elementAttributes2);
 
         // test move directory
-        moveDirectoryAndCheck(directory21UUID, rootDir20Uuid, rootDir10Uuid, true);
+        moveDirectoryAndCheck(directory21UUID, rootDir20Uuid, rootDir10Uuid);
 
         // test move root directory
-        moveDirectoryAndCheck(rootDir20Uuid, null, rootDir10Uuid, true);
+        moveDirectoryAndCheck(rootDir20Uuid, null, rootDir10Uuid);
 
         assertNbElementsInRepositories(5);
     }
 
     private void moveDirectoryAndCheck(UUID directoryUuid,
                                        UUID parentDirectoryUuid,
-                                       UUID targetDirectoryUuid,
-                                       boolean isMovingDirectoryRoot) throws Exception {
+                                       UUID targetDirectoryUuid) throws Exception {
         mockMvc.perform(put("/v1/elements?targetDirectoryUuid=" + targetDirectoryUuid)
                 .header("userId", "Doe")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -636,22 +635,21 @@ class DirectoryTest {
             .andExpect(status().isOk());
 
         Message<byte[]> message = output.receive(TIMEOUT, directoryUpdateDestination);
-        assertEquals("", new String(message.getPayload()));
+        DirectoryUpdateInfos updateInfos = getDirectoryUpdateInfos(message);
         MessageHeaders headers = message.getHeaders();
         assertEquals("Doe", headers.get(HEADER_USER_ID));
 
-        Set<UUID> directoryUuids = notifiedUuids(headers, HEADER_DIRECTORY_UUIDS);
+        Set<UUID> directoryUuids = updateInfos.getDirectoryUuids();
         assertTrue(directoryUuids.contains(targetDirectoryUuid));
         if (parentDirectoryUuid == null) {
             // the moved root directory is no longer a root: the roots list changed
-            assertTrue(notifiedUuids(headers, HEADER_CHANGED_ROOTS).contains(directoryUuid));
+            assertTrue(updateInfos.getChangedRoots().contains(directoryUuid));
         } else {
             assertTrue(directoryUuids.contains(parentDirectoryUuid));
-            assertSubdirectoriesChanged(headers, parentDirectoryUuid);
+            assertSubDirectoriesCountUpdated(updateInfos, parentDirectoryUuid);
         }
-        assertSubdirectoriesChanged(headers, targetDirectoryUuid);
+        assertSubDirectoriesCountUpdated(updateInfos, targetDirectoryUuid);
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
-        assertEquals(isMovingDirectoryRoot, headers.get(HEADER_IS_DIRECTORY_MOVING));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
     }
 
@@ -678,14 +676,13 @@ class DirectoryTest {
 
         // assert that the broker message has been sent an update notification on directory
         Message<byte[]> message = output.receive(TIMEOUT, directoryUpdateDestination);
-        assertEquals("", new String(message.getPayload()));
+        DirectoryUpdateInfos updateInfos = getDirectoryUpdateInfos(message);
         MessageHeaders headers = message.getHeaders();
         assertEquals("Doe", headers.get(HEADER_USER_ID));
 
-        assertEquals(Set.of(rootDir20Uuid, rootDir10Uuid), notifiedUuids(headers, HEADER_DIRECTORY_UUIDS));
-        assertEquals(Set.of(), notifiedUuids(headers, HEADER_CHANGED_ROOTS));
+        assertEquals(Set.of(rootDir20Uuid, rootDir10Uuid), updateInfos.getDirectoryUuids());
+        assertEquals(Set.of(), updateInfos.getChangedRoots());
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
-        assertEquals(false, headers.get(HEADER_IS_DIRECTORY_MOVING));
         assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
 
@@ -756,13 +753,13 @@ class DirectoryTest {
                 .andExpect(status().isOk());
 
         Message<byte[]> message = output.receive(TIMEOUT, directoryUpdateDestination);
-        assertEquals("", new String(message.getPayload()));
+        DirectoryUpdateInfos updateInfos = getDirectoryUpdateInfos(message);
         MessageHeaders headers = message.getHeaders();
         assertEquals("Doe", headers.get(HEADER_USER_ID));
 
-        assertEquals(Set.of(rootDir20Uuid), notifiedUuids(headers, HEADER_DIRECTORY_UUIDS));
+        assertEquals(Set.of(rootDir20Uuid), updateInfos.getDirectoryUuids());
         // rootDir10 is no longer a root, and rootDir20 gained a subdirectory: the roots list changed
-        assertEquals(Set.of(rootDir10Uuid, rootDir20Uuid), notifiedUuids(headers, HEADER_CHANGED_ROOTS));
+        assertEquals(Set.of(rootDir10Uuid, rootDir20Uuid), updateInfos.getChangedRoots());
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
         assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
@@ -1048,11 +1045,11 @@ class DirectoryTest {
 
         // assert that the broker message has been sent a root directory creation request message
         Message<byte[]> message = output.receive(TIMEOUT, directoryUpdateDestination);
-        assertEquals("", new String(message.getPayload()));
+        DirectoryUpdateInfos updateInfos = getDirectoryUpdateInfos(message);
         MessageHeaders headers = message.getHeaders();
         assertEquals("Doe", headers.get(HEADER_USER_ID));
 
-        assertEquals(Set.of(rootDirUuid), notifiedUuids(headers, HEADER_DIRECTORY_UUIDS));
+        assertEquals(Set.of(rootDirUuid), updateInfos.getDirectoryUuids());
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
         assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
@@ -1424,15 +1421,15 @@ class DirectoryTest {
 
         // Assert that the broker message has been sent a directory update request message
         Message<byte[]> message = output.receive(TIMEOUT, directoryUpdateDestination);
-        assertEquals("", new String(message.getPayload()));
+        DirectoryUpdateInfos updateInfos = getDirectoryUpdateInfos(message);
         MessageHeaders headers = message.getHeaders();
         assertEquals(userId, headers.get(HEADER_USER_ID));
-        assertEquals(Set.of(uuidNewRootDirectory), notifiedUuids(headers, HEADER_DIRECTORY_UUIDS));
+        assertEquals(Set.of(uuidNewRootDirectory), updateInfos.getDirectoryUuids());
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
         assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
         assertEquals(null, headers.get(HEADER_ERROR));
-        assertEquals(List.of(studyName), headers.get(HEADER_ELEMENT_NAMES));
+        assertEquals(List.of(studyName), updateInfos.getElementNames());
 
         DirectoryElementEntity directoryElement = directoryElementRepository.findById(studyUuid).get();
         assertEquals(CREATED, directoryElement.getStatus());
@@ -1467,17 +1464,29 @@ class DirectoryTest {
         assertEquals(UPDATE_TYPE_ELEMENT_DELETE, headers.get(HEADER_UPDATE_TYPE));
         assertEquals(studyUuid, headers.get(HEADER_ELEMENT_UUID));
 
-        // Assert that the broker message has been sent a single directory update request message, with the error
+        // Assert that the broker message has been sent a directory update request message
         message = output.receive(TIMEOUT, directoryUpdateDestination);
-        assertEquals("", new String(message.getPayload()));
+        DirectoryUpdateInfos updateInfos = getDirectoryUpdateInfos(message);
         headers = message.getHeaders();
         assertEquals(userId, headers.get(HEADER_USER_ID));
-        assertEquals(Set.of(uuidNewRootDirectory), notifiedUuids(headers, HEADER_DIRECTORY_UUIDS));
+        assertEquals(Set.of(uuidNewRootDirectory), updateInfos.getDirectoryUuids());
+        assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
+        assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
+        assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
+        assertEquals(headers.get(HEADER_ERROR), null);
+        assertEquals(List.of(studyName), updateInfos.getElementNames());
+
+        // Assert that the broker message has been sent a directory update request message, with the error
+        message = output.receive(TIMEOUT, directoryUpdateDestination);
+        updateInfos = getDirectoryUpdateInfos(message);
+        headers = message.getHeaders();
+        assertEquals(userId, headers.get(HEADER_USER_ID));
+        assertEquals(Set.of(uuidNewRootDirectory), updateInfos.getDirectoryUuids());
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
         assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
         assertEquals(headers.get(HEADER_ERROR), "error");
-        assertEquals(List.of(studyName), headers.get(HEADER_ELEMENT_NAMES));
+        assertEquals(List.of(studyName), updateInfos.getElementNames());
     }
 
     @Test
@@ -1599,12 +1608,12 @@ class DirectoryTest {
 
         // assert that the broker message has been sent a root directory creation request message
         Message<byte[]> message = output.receive(TIMEOUT, directoryUpdateDestination);
-        assertEquals("", new String(message.getPayload()));
+        DirectoryUpdateInfos updateInfos = getDirectoryUpdateInfos(message);
         MessageHeaders headers = message.getHeaders();
         assertEquals(userId, headers.get(HEADER_USER_ID));
 
-        assertEquals(Set.of(), notifiedUuids(headers, HEADER_DIRECTORY_UUIDS));
-        assertEquals(Set.of(uuidNewRootDirectory), notifiedUuids(headers, HEADER_CHANGED_ROOTS));
+        assertEquals(Set.of(), updateInfos.getDirectoryUuids());
+        assertEquals(Set.of(uuidNewRootDirectory), updateInfos.getChangedRoots());
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
         assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
@@ -1629,12 +1638,12 @@ class DirectoryTest {
 
         // assert that the broker message has been sent a root directory creation request message
         Message<byte[]> message = output.receive(TIMEOUT, directoryUpdateDestination);
-        assertEquals("", new String(message.getPayload()));
+        DirectoryUpdateInfos updateInfos = getDirectoryUpdateInfos(message);
         MessageHeaders headers = message.getHeaders();
         assertEquals(userId, headers.get(HEADER_USER_ID));
 
-        assertEquals(Set.of(), notifiedUuids(headers, HEADER_DIRECTORY_UUIDS));
-        assertEquals(Set.of(uuidNewRootDirectory), notifiedUuids(headers, HEADER_CHANGED_ROOTS));
+        assertEquals(Set.of(), updateInfos.getDirectoryUuids());
+        assertEquals(Set.of(uuidNewRootDirectory), updateInfos.getChangedRoots());
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
         assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
@@ -1690,17 +1699,17 @@ class DirectoryTest {
 
         // assert that the broker message has been sent an element creation request message
         Message<byte[]> message = output.receive(TIMEOUT, directoryUpdateDestination);
-        assertEquals("", new String(message.getPayload()));
+        DirectoryUpdateInfos updateInfos = getDirectoryUpdateInfos(message);
         MessageHeaders headers = message.getHeaders();
 
-        assertTrue(notifiedUuids(headers, HEADER_DIRECTORY_UUIDS).contains(parentDirectoryUUid));
+        assertTrue(updateInfos.getDirectoryUuids().contains(parentDirectoryUUid));
         assertEquals(subElementAttributes.getOwner(), headers.get(HEADER_USER_ID));
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
         assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
 
         if (DIRECTORY.equals(subElementAttributes.getType())) {
-            assertSubdirectoriesChanged(headers, parentDirectoryUUid);
+            assertSubDirectoriesCountUpdated(updateInfos, parentDirectoryUUid);
         }
     }
 
@@ -1732,14 +1741,14 @@ class DirectoryTest {
 
         // assert that the broker message has been sent a notif for rename
         Message<byte[]> message = output.receive(TIMEOUT, directoryUpdateDestination);
-        assertEquals("", new String(message.getPayload()));
+        DirectoryUpdateInfos updateInfos = getDirectoryUpdateInfos(message);
         MessageHeaders headers = message.getHeaders();
 
         if (elementUuidToRename.equals(elementUuidHeader)) {
             // a renamed root directory: the roots list changed
-            assertEquals(Set.of(elementUuidToRename), notifiedUuids(headers, HEADER_CHANGED_ROOTS));
+            assertEquals(Set.of(elementUuidToRename), updateInfos.getChangedRoots());
         } else {
-            assertEquals(Set.of(elementUuidHeader), notifiedUuids(headers, HEADER_DIRECTORY_UUIDS));
+            assertEquals(Set.of(elementUuidHeader), updateInfos.getDirectoryUuids());
         }
         assertEquals(userId, headers.get(HEADER_USER_ID));
         assertEquals(true, headers.get(HEADER_IS_PUBLIC_DIRECTORY));
@@ -1861,15 +1870,15 @@ class DirectoryTest {
         }
         // assert that the broker message has been sent a delete
         message = output.receive(TIMEOUT, directoryUpdateDestination);
-        assertEquals("", new String(message.getPayload()));
+        DirectoryUpdateInfos updateInfos = getDirectoryUpdateInfos(message);
         headers = message.getHeaders();
         if (isRoot) {
             // a deleted root directory: the roots list changed
-            assertEquals(Set.of(elementUuidToBeDeleted), notifiedUuids(headers, HEADER_CHANGED_ROOTS));
+            assertEquals(Set.of(elementUuidToBeDeleted), updateInfos.getChangedRoots());
         } else {
-            assertTrue(notifiedUuids(headers, HEADER_DIRECTORY_UUIDS).contains(elementUuidHeader));
+            assertTrue(updateInfos.getDirectoryUuids().contains(elementUuidHeader));
             if (isSubdirectory) {
-                assertSubdirectoriesChanged(headers, elementUuidHeader);
+                assertSubDirectoriesCountUpdated(updateInfos, elementUuidHeader);
             }
         }
         assertEquals(userId, headers.get(HEADER_USER_ID));
@@ -1977,9 +1986,9 @@ class DirectoryTest {
                 ).orElseThrow();
 
         Message<byte[]> message = output.receive(TIMEOUT, directoryUpdateDestination);
-        assertEquals("", new String(message.getPayload()));
+        DirectoryUpdateInfos updateInfos = getDirectoryUpdateInfos(message);
         MessageHeaders headers = message.getHeaders();
-        assertEquals(Set.of(sourceDirectoryElementEntity.getParentId()), notifiedUuids(headers, HEADER_DIRECTORY_UUIDS));
+        assertEquals(Set.of(sourceDirectoryElementEntity.getParentId()), updateInfos.getDirectoryUuids());
         assertEquals("user1", headers.get(HEADER_USER_ID));
         assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
@@ -2429,8 +2438,9 @@ class DirectoryTest {
         // update directory notification
         var mess = output.receive(TIMEOUT, directoryUpdateDestination);
         assertNotNull(mess);
-        assertEquals(List.of(modifRootName), mess.getHeaders().get(HEADER_ELEMENT_NAMES));
-        assertEquals(Set.of(newRootDirectory.getElementUuid()), notifiedUuids(mess.getHeaders(), HEADER_DIRECTORY_UUIDS));
+        DirectoryUpdateInfos updateInfos = getDirectoryUpdateInfos(mess);
+        assertEquals(List.of(modifRootName), updateInfos.getElementNames());
+        assertEquals(Set.of(newRootDirectory.getElementUuid()), updateInfos.getDirectoryUuids());
         assertEquals(NotificationType.UPDATE_DIRECTORY, mess.getHeaders().get(HEADER_NOTIFICATION_TYPE));
         assertEquals(USER_ID, mess.getHeaders().get(HEADER_USER_ID));
 
@@ -2595,43 +2605,42 @@ class DirectoryTest {
             MessageHeaders headers = message.getHeaders();
             assertEquals(userId, headers.get(HEADER_USER_ID));
             assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
-            notifiedDirectoryUuids.addAll(notifiedUuids(headers, HEADER_DIRECTORY_UUIDS));
+            notifiedDirectoryUuids.addAll(getDirectoryUpdateInfos(message).getDirectoryUuids());
         }
         assertEquals(expectedDirectoryUuids, notifiedDirectoryUuids);
     }
 
-    private Set<UUID> notifiedUuids(MessageHeaders headers, String header) throws JsonProcessingException {
-        return objectMapper.readValue(headers.get(header, String.class), new TypeReference<>() { });
+    private DirectoryUpdateInfos getDirectoryUpdateInfos(Message<byte[]> message) throws JsonProcessingException {
+        return objectMapper.readValue(new String(message.getPayload()), DirectoryUpdateInfos.class);
     }
 
     // A directory which gained or lost a subdirectory itself changed: it is listed in its parent's content, or in the roots list
-    private void assertSubdirectoriesChanged(MessageHeaders headers, UUID directoryUuid) throws JsonProcessingException {
+    private void assertSubDirectoriesCountUpdated(DirectoryUpdateInfos updateInfos, UUID directoryUuid) {
         UUID parentUuid = directoryElementRepository.findById(directoryUuid).orElseThrow().getParentId();
         if (parentUuid == null) {
-            assertTrue(notifiedUuids(headers, HEADER_CHANGED_ROOTS).contains(directoryUuid));
+            assertTrue(updateInfos.getChangedRoots().contains(directoryUuid));
         } else {
-            assertTrue(notifiedUuids(headers, HEADER_DIRECTORY_UUIDS).contains(parentUuid));
+            assertTrue(updateInfos.getDirectoryUuids().contains(parentUuid));
         }
     }
 
-    private MessageHeaders receiveDirectoryChanged(String userId) {
+    private DirectoryUpdateInfos receiveDirectoryChanged(String userId) throws JsonProcessingException {
         Message<byte[]> message = output.receive(TIMEOUT, directoryUpdateDestination);
-        assertEquals("", new String(message.getPayload()));
         MessageHeaders headers = message.getHeaders();
         assertEquals(userId, headers.get(HEADER_USER_ID));
         assertEquals(NotificationType.UPDATE_DIRECTORY, headers.get(HEADER_NOTIFICATION_TYPE));
         assertEquals(UPDATE_TYPE_DIRECTORIES, headers.get(HEADER_UPDATE_TYPE));
-        return headers;
+        return getDirectoryUpdateInfos(message);
     }
 
     // the content of the directory changed
     private void testNotificationDirectory(UUID directoryUuid, String userId) throws JsonProcessingException {
-        assertTrue(notifiedUuids(receiveDirectoryChanged(userId), HEADER_DIRECTORY_UUIDS).contains(directoryUuid));
+        assertTrue(receiveDirectoryChanged(userId).getDirectoryUuids().contains(directoryUuid));
     }
 
     // the root directory itself changed: the roots list changed
     private void testNotificationRoot(UUID rootDirectoryUuid, String userId) throws JsonProcessingException {
-        assertTrue(notifiedUuids(receiveDirectoryChanged(userId), HEADER_CHANGED_ROOTS).contains(rootDirectoryUuid));
+        assertTrue(receiveDirectoryChanged(userId).getChangedRoots().contains(rootDirectoryUuid));
     }
 
     @Test

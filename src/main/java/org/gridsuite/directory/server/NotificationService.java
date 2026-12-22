@@ -35,14 +35,10 @@ public class NotificationService {
     public static final String HEADER_USER_ID = "userId";
     public static final String HEADER_UPDATE_TYPE = "updateType";
     public static final String UPDATE_TYPE_DIRECTORIES = "directories";
-    public static final String HEADER_DIRECTORY_UUIDS = "directoryUuids";
-    public static final String HEADER_CHANGED_ROOTS = "changedRoots";
     public static final String HEADER_IS_PUBLIC_DIRECTORY = "isPublicDirectory";
     public static final String HEADER_ERROR = "error";
     public static final String HEADER_NOTIFICATION_TYPE = "notificationType";
-    public static final String HEADER_ELEMENT_NAMES = "elementNames";
     public static final String HEADER_ELEMENT_UUID = "elementUuid";
-    public static final String HEADER_IS_DIRECTORY_MOVING = "isDirectoryMoving";
     public static final String UPDATE_TYPE_ELEMENT_DELETE = "deleteElement";
     public static final String HEADER_ONLY_METADATA = "onlyMetadata";
     public static final String HEADER_EXPORT_UUID = "exportUuid";
@@ -71,19 +67,16 @@ public class NotificationService {
     }
 
     /**
-     * Notifies one operation on directories: see {@link DirectoryUpdateInfos}.
+     * Notifies one operation on directories, with {@link DirectoryUpdateInfos} as payload. The error stays a header:
+     * the notification server only sends errors to their user.
      */
     @SneakyThrows
-    public void emitDirectoryChanged(DirectoryUpdateInfos updateInfos, List<String> elementNames, String userId, String error, boolean isDirectoryMoving) {
-        MessageBuilder<String> messageBuilder = MessageBuilder.withPayload("")
+    public void emitDirectoryChanged(DirectoryUpdateInfos updateInfos, String userId, @Nullable String error) {
+        MessageBuilder<String> messageBuilder = MessageBuilder.withPayload(mapper.writeValueAsString(updateInfos)) // exception could be thrown here
                 .setHeader(HEADER_USER_ID, userId)
-                .setHeader(HEADER_ELEMENT_NAMES, elementNames)
-                .setHeader(HEADER_DIRECTORY_UUIDS, mapper.writeValueAsString(updateInfos.getDirectoryUuids())) // exception could be thrown here
-                .setHeader(HEADER_CHANGED_ROOTS, mapper.writeValueAsString(updateInfos.getChangedRoots()))
                 .setHeader(HEADER_IS_PUBLIC_DIRECTORY, true) // null may only come from borked REST request
                 .setHeader(HEADER_NOTIFICATION_TYPE, NotificationType.UPDATE_DIRECTORY)
                 .setHeader(HEADER_UPDATE_TYPE, UPDATE_TYPE_DIRECTORIES)
-                .setHeader(HEADER_IS_DIRECTORY_MOVING, isDirectoryMoving)
                 .setHeader(HEADER_ERROR, error);
         sendUpdateMessage(messageBuilder.build());
     }
