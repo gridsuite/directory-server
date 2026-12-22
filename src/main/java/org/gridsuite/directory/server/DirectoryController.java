@@ -240,10 +240,10 @@ public class DirectoryController {
                                                       @RequestParam(value = "targetDirectoryUuid", required = false) UUID targetDirectoryUuid,
                                                       @RequestParam(value = "recursiveCheck", required = false, defaultValue = "false") boolean recursiveCheck,
                                                       @RequestHeader("userId") String userId) {
+        permissionService.checkDirectoriesPermission(userId, elementUuids, targetDirectoryUuid, permissionType, recursiveCheck);
         if (roleService.isUserExploreAdmin()) {
             return ResponseEntity.ok().build();
         }
-        permissionService.checkDirectoriesPermission(userId, elementUuids, targetDirectoryUuid, permissionType, recursiveCheck);
         return ResponseEntity.ok().build();
     }
 

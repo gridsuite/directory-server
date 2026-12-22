@@ -63,6 +63,10 @@ public class PermissionService {
      */
     public void checkDirectoriesPermission(String userId, List<UUID> elementUuids, UUID targetDirectoryUuid,
                                                             PermissionType permissionType, boolean recursiveCheck) {
+        List<DirectoryElementEntity> elements = directoryElementRepository.findAllByIdIn(elementUuids);
+        if (elements.size() != elementUuids.stream().distinct().count()) {
+            throw DirectoryException.of(DIRECTORY_SOME_ELEMENTS_ARE_MISSING, "Some requested elements are missing");
+        }
         switch (permissionType) {
             case READ -> checkReadPermission(userId, elementUuids);
             case WRITE -> checkWritePermission(userId, elementUuids, targetDirectoryUuid, recursiveCheck);
