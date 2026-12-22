@@ -19,9 +19,5 @@ powsybl-ws:
 
 gridsuite:
   services:
-    -
-      name: study-server
-      base-uri: http://localhost:5001
-    -
-      name: user-admin-server
+    user-admin-server:
       base-uri: http://localhost:5033
