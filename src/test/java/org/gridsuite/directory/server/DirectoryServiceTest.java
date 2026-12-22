@@ -290,8 +290,8 @@ class DirectoryServiceTest {
         // create first element "element1"
         ElementAttributes elementAttributes = toElementAttributes(null, "element1", "TYPE1", "user1");
         ElementAttributes newElementAttributes = directoryService.createElement(elementAttributes, rootUuid, "user1", true);
-        verify(notificationService, times(1)).emitDirectoryChanged(DirectoryUpdateInfos.ofElement(createElementEntity(newElementAttributes.getElementUuid(), rootUuid, elementAttributes.getElementName())),
-            "user1", null);
+        verify(notificationService, times(1)).emitDirectoryChanged(DirectoryUpdateInfos.ofElement(createElementEntity(newElementAttributes.getElementUuid(), rootUuid,
+                        elementAttributes.getElementName())), "user1", null);
 
         // duplicate "element1" renamed "element1(1)"
         UUID duplicatedElementUuid = directoryService.duplicateElement(newElementAttributes.getElementUuid(), UUID.randomUUID(), rootUuid, CREATED, "user1").getElementUuid();
