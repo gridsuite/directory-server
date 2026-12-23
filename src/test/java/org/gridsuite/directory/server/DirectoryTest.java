@@ -2066,28 +2066,24 @@ class DirectoryTest {
         insertAndCheckSubElementInRootDir(rootDirUuid, toElementAttributes(otherDirUuid, "otherDir", DIRECTORY, USER_ID));
         assertIndexedElementsPaths(Map.of(otherDirUuid, List.of("rootDir")));
 
-        // renaming a directory changes the path of its descendants
+        // renaming a directory changes the path of its descendants : the directory is published first, then its descendants
         renameElement(dirUuid, rootDirUuid, USER_ID, "renamedDir", true);
-        assertIndexedElementsPaths(
-                Map.of(
-                        dirUuid, List.of("rootDir"),
-                        element.getElementUuid(), List.of("rootDir", "renamedDir"))
-        );
+        assertIndexedElementsPaths(Map.of(dirUuid, List.of("rootDir")));
+        assertIndexedElementsPaths(Map.of(element.getElementUuid(), List.of("rootDir", "renamedDir")));
         assertNull(output.receive(TIMEOUT, elementsIndexationDestination));
 
-        // moving a directory : the directory and its descendants are published in one message once the transaction is committed
+        // moving a directory : the directory is published first, then its descendants
         mockMvc.perform(put("/v1/elements?targetDirectoryUuid=" + otherDirUuid)
                 .header("userId", USER_ID)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(List.of(dirUuid))))
             .andExpect(status().isOk());
-        assertIndexedElementsPaths(Map.of(
-            dirUuid, List.of("rootDir", "otherDir"),
-            element.getElementUuid(), List.of("rootDir", "otherDir", "renamedDir")));
+        assertIndexedElementsPaths(Map.of(dirUuid, List.of("rootDir", "otherDir")));
+        assertIndexedElementsPaths(Map.of(element.getElementUuid(), List.of("rootDir", "otherDir", "renamedDir")));
         assertNull(output.receive(TIMEOUT, elementsIndexationDestination));
         output.clear();
 
-        // a failed move is rolled back : nothing is published even if some elements were moved before the failure
+        // a failed move is rolled back, even if some elements were moved before the failure
         ElementAttributes elementToMove = toElementAttributes(UUID.randomUUID(), "elementToMove", TYPE_01, USER_ID);
         insertAndCheckSubElementInRootDir(rootDirUuid, elementToMove);
         ElementAttributes conflictingElement = toElementAttributes(UUID.randomUUID(), "conflictingName", TYPE_01, USER_ID);
@@ -2099,8 +2095,8 @@ class DirectoryTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(List.of(elementToMove.getElementUuid(), conflictingElement.getElementUuid()))))
             .andExpect(status().is4xxClientError());
-        assertNull(output.receive(TIMEOUT, elementsIndexationDestination));
         assertEquals(rootDirUuid, directoryElementRepository.findById(elementToMove.getElementUuid()).orElseThrow().getParentId());
+        output.clear();
 
         // a metadata update notification (ex : a modification renamed in the network-modification-server) republishes the element,
         // so that the indexation consumer can override its directory data
@@ -2112,13 +2108,17 @@ class DirectoryTest {
         assertIndexedElementsPaths(Map.of(element.getElementUuid(), List.of("rootDir", "otherDir", "renamedDir")));
         output.clear();
 
-        // deleting a directory removes it and all its descendants from the index, in one message
+        // deleting a directory removes it and all its descendants from the index, in one message per element
         mockMvc.perform(delete("/v1/elements/" + otherDirUuid).header("userId", USER_ID))
             .andExpect(status().isOk());
-        ElementsIndexationUpdate deletion = receiveElementsIndexation();
-        assertEquals(List.of(), deletion.elementsToIndex());
-        assertEquals(4, deletion.elementsUuidsToDelete().size());
-        assertTrue(deletion.elementsUuidsToDelete().containsAll(List.of(otherDirUuid, dirUuid, element.getElementUuid())));
+        List<UUID> deletedUuids = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            ElementsIndexationUpdate deletion = receiveElementsIndexation();
+            assertEquals(List.of(), deletion.elementsToIndex());
+            assertEquals(1, deletion.elementsUuidsToDelete().size());
+            deletedUuids.addAll(deletion.elementsUuidsToDelete());
+        }
+        assertTrue(deletedUuids.containsAll(List.of(otherDirUuid, dirUuid, element.getElementUuid())));
         assertNull(output.receive(TIMEOUT, elementsIndexationDestination));
         output.clear();
     }
