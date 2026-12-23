@@ -8,7 +8,6 @@ package org.gridsuite.directory.server;
 
 import lombok.NonNull;
 import org.gridsuite.directory.server.dto.*;
-import org.gridsuite.directory.server.dto.elasticsearch.DirectoryElementInfos;
 import org.gridsuite.directory.server.error.DirectoryException;
 import org.gridsuite.directory.server.repository.DirectoryElementEntity;
 import org.gridsuite.directory.server.repository.DirectoryElementRepository;
@@ -16,9 +15,6 @@ import org.gridsuite.directory.server.repository.ReferenceContainerEmbeddable;
 import org.gridsuite.directory.server.repository.ReferenceEmbeddable;
 import org.gridsuite.directory.server.services.*;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -46,7 +42,6 @@ public class DirectoryService {
     public static final String DIRECTORY = "DIRECTORY";
     public static final String ELEMENT = "ELEMENT";
     public static final String REFERENCE = "REFERENCE";
-    private static final int ES_PAGE_MAX_SIZE = 50;
     static final int MAX_RETRY = 3;
     static final int DELAY_RETRY = 50;
 
@@ -55,21 +50,18 @@ public class DirectoryService {
     private final RoleService roleService;
 
     private final DirectoryElementRepository directoryElementRepository;
-    private final DirectoryElementInfosService directoryElementInfosService;
     private final TimerService timerService;
     private final PermissionService permissionService;
 
     public DirectoryService(DirectoryRepositoryService repositoryService,
                             NotificationService notificationService,
                             DirectoryElementRepository directoryElementRepository,
-                            DirectoryElementInfosService directoryElementInfosService,
                             TimerService timerService,
                             RoleService roleService,
                             PermissionService permissionService) {
         this.repositoryService = repositoryService;
         this.notificationService = notificationService;
         this.directoryElementRepository = directoryElementRepository;
-        this.directoryElementInfosService = directoryElementInfosService;
         this.timerService = timerService;
         this.roleService = roleService;
         this.permissionService = permissionService;
@@ -351,6 +343,7 @@ public class DirectoryService {
         return getSubDirectoriesCounts(directoryElements.stream().map(DirectoryElementEntity::getId).toList(), types, userId);
     }
 
+    @Transactional
     public void updateElement(UUID elementUuid, ElementAttributes newElementAttributes, String userId) {
         DirectoryElementEntity directoryElement = getDirectoryElementEntity(elementUuid);
         if (!directoryElement.isAttributesUpdatable(newElementAttributes, userId) ||
@@ -362,7 +355,12 @@ public class DirectoryService {
                 directoryElement.getId());
         }
 
+        String oldName = directoryElement.getName();
         DirectoryElementEntity elementEntity = repositoryService.saveElement(directoryElement.update(newElementAttributes));
+        if (DIRECTORY.equals(elementEntity.getType()) && !Objects.equals(oldName, elementEntity.getName())) {
+            // the path of all the descendants of a renamed directory has changed
+            repositoryService.reindexElements(repositoryService.findAllDescendants(elementUuid));
+        }
 
         notifyDirectoryHasChanged(elementEntity.getParentId() == null ? elementUuid : elementEntity.getParentId(), userId, elementEntity.getName());
     }
@@ -423,6 +421,7 @@ public class DirectoryService {
         } else {
             elementToUpdate.updateModificationAttributes(lastModifiedBy, lastModificationDate);
         }
+        repositoryService.reindexElements(List.of(elementToUpdate));
         if (!elementToUpdate.getReferences().isEmpty()) {
             notifySharedElementHasChanged(elementToUpdate, onlyMetadata, lastModifiedBy);
         }
@@ -477,16 +476,16 @@ public class DirectoryService {
         Optional<DirectoryElementEntity> oldDirectoryEntity = oldParentDirectoryUuid != null ? repositoryService.getElementEntity(oldParentDirectoryUuid) : Optional.empty();
         boolean isDirectory = DIRECTORY.equals(element.getType());
         boolean isRoot = isDirectory ? oldParentDirectoryUuid == null : oldDirectoryEntity.isEmpty() || oldDirectoryEntity.get().getParentId() == null;
-        List<DirectoryElementEntity> descendents = isDirectory ? repositoryService.findAllDescendants(element.getId()).stream().toList() : List.of();
+        List<DirectoryElementEntity> descendants = isDirectory ? repositoryService.findAllDescendants(element.getId()).stream().toList() : List.of();
 
         // validate move elements
-        validateElementForMove(element, newDirectoryUuid, descendents.stream().map(DirectoryElementEntity::getId).collect(Collectors.toSet()), userId);
+        validateElementForMove(element, newDirectoryUuid, descendants.stream().map(DirectoryElementEntity::getId).collect(Collectors.toSet()), userId);
 
         // we update the parent of the moving element
         updateElementParentDirectory(element, newDirectoryUuid);
 
         // reindex descendents
-        repositoryService.reindexElements(descendents);
+        repositoryService.reindexElements(descendants);
 
         //Add to notification map
         return new MovedElement(oldParentDirectoryUuid, element.getName(), isDirectory, isRoot);
@@ -721,11 +720,6 @@ public class DirectoryService {
             ++i;
         }
         return nameCandidate(elementName, i);
-    }
-
-    public Page<DirectoryElementInfos> searchElements(@NonNull String userInput, String directoryUuid) {
-        Pageable pageRequest = PageRequest.of(0, ES_PAGE_MAX_SIZE);
-        return directoryElementInfosService.searchElements(userInput, directoryUuid, pageRequest);
     }
 
     public UUID getDirectoryUuidFromPath(List<String> directoryPath) {

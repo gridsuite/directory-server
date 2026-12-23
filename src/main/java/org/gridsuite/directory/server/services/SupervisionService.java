@@ -3,11 +3,7 @@ package org.gridsuite.directory.server.services;
 import jakarta.validation.constraints.NotNull;
 import lombok.NonNull;
 import org.gridsuite.directory.server.dto.ElementAttributes;
-import org.gridsuite.directory.server.dto.elasticsearch.DirectoryElementInfos;
-import org.gridsuite.directory.server.elasticsearch.DirectoryElementInfosRepository;
 import org.gridsuite.directory.server.repository.DirectoryElementRepository;
-import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
-import org.springframework.data.elasticsearch.core.IndexOperations;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,19 +17,13 @@ import java.util.UUID;
 @Service
 public class SupervisionService {
     private final DirectoryRepositoryService repositoryService;
-    private final DirectoryElementInfosRepository directoryElementInfosRepository;
     private final DirectoryElementRepository directoryElementRepository;
-    private final ElasticsearchOperations elasticsearchOperations;
 
     public SupervisionService(
             DirectoryRepositoryService repositoryService,
-            DirectoryElementInfosRepository directoryElementInfosRepository,
-            ElasticsearchOperations elasticsearchOperations,
             DirectoryElementRepository directoryElementRepository
     ) {
         this.repositoryService = repositoryService;
-        this.directoryElementInfosRepository = directoryElementInfosRepository;
-        this.elasticsearchOperations = elasticsearchOperations;
         this.directoryElementRepository = directoryElementRepository;
     }
 
@@ -56,27 +46,8 @@ public class SupervisionService {
         repositoryService.deleteElements(uuids);
     }
 
-    public long getIndexedDirectoryElementsCount() {
-        return directoryElementInfosRepository.count();
-    }
-
     @Transactional
     public void reindexElements() {
         repositoryService.reindexElements();
-    }
-
-    public void recreateIndex() {
-        IndexOperations indexOperations = elasticsearchOperations.indexOps(DirectoryElementInfos.class);
-        boolean isDeleted = indexOperations.delete();
-        if (!isDeleted) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
-                    "Failed to delete elements ElasticSearch index");
-        }
-
-        boolean isCreated = indexOperations.createWithMapping();
-        if (!isCreated) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
-                    "Failed to create elements ElasticSearch index");
-        }
     }
 }
