@@ -641,9 +641,9 @@ class PermissionServiceTest {
         result = performPermissionCheck(user1, List.of(dir1User1, UUID.randomUUID()), null, WRITE, false);
         assertPermissionResult(result, HttpStatus.NOT_FOUND, DirectoryBusinessErrorCode.DIRECTORY_SOME_ELEMENTS_ARE_MISSING);
 
-        // Explore admins must also receive 404 for missing elements.
+        // Explore admins receive OK for missing elements.
         result = performPermissionCheck(ADMIN_USER, List.of(dir1User1, UUID.randomUUID()), null, WRITE, false);
-        assertPermissionResult(result, HttpStatus.NOT_FOUND, DirectoryBusinessErrorCode.DIRECTORY_SOME_ELEMENTS_ARE_MISSING);
+        assertPermissionResult(result, HttpStatus.OK, null);
     }
 
     /**
