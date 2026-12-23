@@ -15,6 +15,7 @@ import org.gridsuite.directory.server.dto.*;
 import org.gridsuite.directory.server.dto.elasticsearch.DirectoryElementInfos;
 import org.gridsuite.directory.server.services.DirectoryRepositoryService;
 import org.gridsuite.directory.server.services.PermissionService;
+import org.gridsuite.directory.server.services.RoleService;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -39,14 +40,17 @@ public class DirectoryController {
     private final DirectoryService service;
 
     private final DirectoryRepositoryService repositoryService;
+    private final RoleService roleService;
     private final PermissionService permissionService;
 
     public DirectoryController(
             DirectoryService service,
             DirectoryRepositoryService repositoryService,
+            RoleService roleService,
             PermissionService permissionService) {
         this.service = service;
         this.repositoryService = repositoryService;
+        this.roleService = roleService;
         this.permissionService = permissionService;
     }
 
@@ -237,6 +241,9 @@ public class DirectoryController {
                                                       @RequestParam(value = "recursiveCheck", required = false, defaultValue = "false") boolean recursiveCheck,
                                                       @RequestHeader("userId") String userId) {
         permissionService.checkDirectoriesPermission(userId, elementUuids, targetDirectoryUuid, permissionType, recursiveCheck);
+        if (roleService.isUserExploreAdmin()) {
+            return ResponseEntity.ok().build();
+        }
         return ResponseEntity.ok().build();
     }
 
