@@ -156,6 +156,8 @@ class PermissionServiceTest {
         elementEntity.setId(elementUuid);
         elementEntity.setParentId(parentUuid);
         elementEntity.setType(elementType);
+        lenient().when(directoryElementRepository.countByIdIn(List.of(elementUuid)))
+                .thenReturn(1L);
         lenient().when(directoryElementRepository.findAllByIdIn(List.of(elementUuid)))
                 .thenReturn(List.of(elementEntity));
         return elementEntity;
