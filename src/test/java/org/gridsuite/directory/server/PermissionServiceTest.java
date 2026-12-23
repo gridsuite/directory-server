@@ -636,6 +636,14 @@ class PermissionServiceTest {
         // 9. Test moving multiple elements with different parents: write OK for all (all users have write by default)
         result = performPermissionCheck(user1, List.of(dir1User1, elementUser2), rootDirAdmin, WRITE, false);
         assertPermissionResult(result, HttpStatus.OK, null);
+
+        // Missing elements return 404 even when the request also contains an existing element.
+        result = performPermissionCheck(user1, List.of(dir1User1, UUID.randomUUID()), null, WRITE, false);
+        assertPermissionResult(result, HttpStatus.NOT_FOUND, DirectoryBusinessErrorCode.DIRECTORY_SOME_ELEMENTS_ARE_MISSING);
+
+        // Explore admins receive OK for missing elements.
+        result = performPermissionCheck(ADMIN_USER, List.of(dir1User1, UUID.randomUUID()), null, WRITE, false);
+        assertPermissionResult(result, HttpStatus.OK, null);
     }
 
     /**
