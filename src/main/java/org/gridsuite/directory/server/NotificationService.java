@@ -8,7 +8,7 @@ package org.gridsuite.directory.server;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.SneakyThrows;
-import org.gridsuite.directory.server.dto.DirectoryInfos;
+import org.gridsuite.directory.server.dto.DirectoryUpdateInfos;
 import org.gridsuite.directory.server.dto.ReferenceAttributes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,13 +35,10 @@ public class NotificationService {
     public static final String HEADER_USER_ID = "userId";
     public static final String HEADER_UPDATE_TYPE = "updateType";
     public static final String UPDATE_TYPE_DIRECTORIES = "directories";
-    public static final String HEADER_DIRECTORIES_INFOS = "directoriesInfos";
     public static final String HEADER_IS_PUBLIC_DIRECTORY = "isPublicDirectory";
     public static final String HEADER_ERROR = "error";
     public static final String HEADER_NOTIFICATION_TYPE = "notificationType";
-    public static final String HEADER_ELEMENT_NAMES = "elementNames";
     public static final String HEADER_ELEMENT_UUID = "elementUuid";
-    public static final String HEADER_IS_DIRECTORY_MOVING = "isDirectoryMoving";
     public static final String UPDATE_TYPE_ELEMENT_DELETE = "deleteElement";
     public static final String HEADER_ONLY_METADATA = "onlyMetadata";
     public static final String HEADER_EXPORT_UUID = "exportUuid";
@@ -69,24 +66,18 @@ public class NotificationService {
         directoryUpdatePublisher.send("publishElementSharedUpdate-out-0", message);
     }
 
-    public void emitDirectoryChanged(UUID directoryUuid, String elementName, String userId, String error, boolean isRoot, NotificationType notificationType) {
-        emitDirectoryChanged(List.of(new DirectoryInfos(directoryUuid, isRoot)), List.of(elementName), userId, error, false, notificationType);
-    }
-
+    /**
+     * Notifies one operation on directories, with {@link DirectoryUpdateInfos} as payload. The error stays a header:
+     * the notification server only sends errors to their user.
+     */
     @SneakyThrows
-    public void emitDirectoryChanged(List<DirectoryInfos> directoryInfos, List<String> elementNames, String userId, String error, boolean isDirectoryMoving, NotificationType notificationType) {
-
-        MessageBuilder<String> messageBuilder = MessageBuilder.withPayload("")
+    public void emitDirectoryChanged(DirectoryUpdateInfos updateInfos, String userId, @Nullable String error) {
+        MessageBuilder<String> messageBuilder = MessageBuilder.withPayload(mapper.writeValueAsString(updateInfos)) // exception could be thrown here
                 .setHeader(HEADER_USER_ID, userId)
-                .setHeader(HEADER_DIRECTORIES_INFOS, mapper.writeValueAsString(directoryInfos)) // exception could be thrown here
                 .setHeader(HEADER_IS_PUBLIC_DIRECTORY, true) // null may only come from borked REST request
-                .setHeader(HEADER_NOTIFICATION_TYPE, notificationType)
+                .setHeader(HEADER_NOTIFICATION_TYPE, NotificationType.UPDATE_DIRECTORY)
                 .setHeader(HEADER_UPDATE_TYPE, UPDATE_TYPE_DIRECTORIES)
-                .setHeader(HEADER_IS_DIRECTORY_MOVING, isDirectoryMoving)
                 .setHeader(HEADER_ERROR, error);
-        if (elementNames != null) {
-            messageBuilder.setHeader(HEADER_ELEMENT_NAMES, elementNames);
-        }
         sendUpdateMessage(messageBuilder.build());
     }
 
@@ -110,16 +101,16 @@ public class NotificationService {
 
     /**
      * @param referencesByType directory references pointing at {@code elementUuid}, grouped by type - notably
-     *                       STUDY_NODE (study nodes directly invalidated) and NETWORK_MODIFICATION (composite
-     *                       modifications directory-server has no visibility on; study-server has to resolve
-     *                       which nodes ultimately contain them)
+     *                         STUDY_NODE (study nodes directly invalidated) and NETWORK_MODIFICATION (composite
+     *                         modifications directory-server has no visibility on; study-server has to resolve
+     *                         which nodes ultimately contain them)
      */
     public void emitSharedElementChanged(UUID elementUuid, Map<ReferenceAttributes.ReferenceType, List<ReferenceAttributes>> referencesByType, Boolean onlyMetadata, String userId) {
         MessageBuilder<Map<ReferenceAttributes.ReferenceType, List<ReferenceAttributes>>> messageBuilder = MessageBuilder.withPayload(referencesByType)
-            .setHeader(HEADER_USER_ID, userId)
-            .setHeader(HEADER_ELEMENT_UUID, elementUuid)
-            .setHeader(HEADER_ONLY_METADATA, onlyMetadata)
-            .setHeader(HEADER_NOTIFICATION_TYPE, NotificationType.UPDATE_SHARED_ELEMENT);
+                .setHeader(HEADER_USER_ID, userId)
+                .setHeader(HEADER_ELEMENT_UUID, elementUuid)
+                .setHeader(HEADER_ONLY_METADATA, onlyMetadata)
+                .setHeader(HEADER_NOTIFICATION_TYPE, NotificationType.UPDATE_SHARED_ELEMENT);
         sendSharedElementUpdateMessage(messageBuilder.build());
     }
 }
