@@ -53,6 +53,7 @@ public class PermissionService {
 
     /**
      * Checks if a user has the specified permission on given elements.
+     * Check elements existence first and throw an exception if some elements are missing.
      * Checks parent permissions first, then target directory, then child permissions if recursive check is enabled.
      *
      * @param userId              User ID checking permissions for
@@ -63,8 +64,8 @@ public class PermissionService {
      */
     public void checkDirectoriesPermission(String userId, List<UUID> elementUuids, UUID targetDirectoryUuid,
                                                             PermissionType permissionType, boolean recursiveCheck) {
-        List<DirectoryElementEntity> elements = directoryElementRepository.findAllByIdIn(elementUuids);
-        if (elements.size() != elementUuids.stream().distinct().count()) {
+        long existingElementsCount = directoryElementRepository.countByIdIn(elementUuids);
+        if (existingElementsCount != elementUuids.stream().distinct().count()) {
             throw DirectoryException.of(DIRECTORY_SOME_ELEMENTS_ARE_MISSING, "Some requested elements are missing");
         }
         switch (permissionType) {
