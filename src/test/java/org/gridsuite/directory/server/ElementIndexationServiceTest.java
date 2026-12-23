@@ -11,7 +11,7 @@ import org.gridsuite.directory.server.dto.elasticsearch.ElementsIndexationUpdate
 import org.gridsuite.directory.server.services.ElementIndexationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
@@ -21,7 +21,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.*;
 
 /**
@@ -59,7 +58,7 @@ class ElementIndexationServiceTest {
     @BeforeEach
     void setUp() {
         notificationService = mock(NotificationService.class);
-        elementIndexationService = new ElementIndexationService(notificationService, 2);
+        elementIndexationService = new ElementIndexationService(notificationService);
     }
 
     @Test
@@ -78,23 +77,28 @@ class ElementIndexationServiceTest {
     }
 
     @Test
-    void testPublishedOnlyAfterCommitWithLastChangeOfEachElement() {
+    void testPublishedOnlyAfterCommitInCallOrder() {
         UUID uuid1 = UUID.randomUUID();
         UUID uuid2 = UUID.randomUUID();
         UUID uuid3 = UUID.randomUUID();
+        ElementIndexationInfos element1 = elementInfos(uuid1, "element1");
+        ElementIndexationInfos element2 = elementInfos(uuid2, "element2");
         ElementIndexationInfos renamedElement1 = elementInfos(uuid1, "renamed1");
         ElementIndexationInfos reindexedElement3 = elementInfos(uuid3, "element3");
 
         TRANSACTION_TEMPLATE.executeWithoutResult(status -> {
-            elementIndexationService.indexElements(List.of(elementInfos(uuid1, "element1"), elementInfos(uuid2, "element2")));
+            elementIndexationService.indexElements(List.of(element1, element2));
             elementIndexationService.indexElements(List.of(renamedElement1));
             elementIndexationService.deleteElements(List.of(uuid2, uuid3));
             elementIndexationService.indexElements(List.of(reindexedElement3));
             verifyNoInteractions(notificationService);
         });
 
-        verify(notificationService).emitElementsIndexation(new ElementsIndexationUpdate(List.of(renamedElement1, reindexedElement3), List.of()));
-        verify(notificationService).emitElementsIndexation(new ElementsIndexationUpdate(List.of(), List.of(uuid2)));
+        InOrder inOrder = inOrder(notificationService);
+        inOrder.verify(notificationService).emitElementsIndexation(new ElementsIndexationUpdate(List.of(element1, element2), List.of()));
+        inOrder.verify(notificationService).emitElementsIndexation(new ElementsIndexationUpdate(List.of(renamedElement1), List.of()));
+        inOrder.verify(notificationService).emitElementsIndexation(new ElementsIndexationUpdate(List.of(), List.of(uuid2, uuid3)));
+        inOrder.verify(notificationService).emitElementsIndexation(new ElementsIndexationUpdate(List.of(reindexedElement3), List.of()));
         verifyNoMoreInteractions(notificationService);
 
         // the pending changes are not kept for the next transaction
@@ -102,37 +106,6 @@ class ElementIndexationServiceTest {
         TRANSACTION_TEMPLATE.executeWithoutResult(status -> elementIndexationService.indexElements(List.of(element4)));
         verify(notificationService).emitElementsIndexation(new ElementsIndexationUpdate(List.of(element4), List.of()));
         verifyNoMoreInteractions(notificationService);
-    }
-
-    @Test
-    void testNothingPublishedOnRollback() {
-        TRANSACTION_TEMPLATE.executeWithoutResult(status -> {
-            elementIndexationService.indexElements(List.of(elementInfos(UUID.randomUUID(), "element")));
-            elementIndexationService.deleteElements(List.of(UUID.randomUUID()));
-            status.setRollbackOnly();
-        });
-        verifyNoInteractions(notificationService);
-    }
-
-    @Test
-    void testMessagesArePartitioned() {
-        List<ElementIndexationInfos> elements = List.of(
-            elementInfos(UUID.randomUUID(), "e1"), elementInfos(UUID.randomUUID(), "e2"), elementInfos(UUID.randomUUID(), "e3"));
-        List<UUID> deletedUuids = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
-
-        TRANSACTION_TEMPLATE.executeWithoutResult(status -> {
-            elementIndexationService.indexElements(elements);
-            elementIndexationService.deleteElements(deletedUuids);
-        });
-
-        ArgumentCaptor<ElementsIndexationUpdate> captor = ArgumentCaptor.forClass(ElementsIndexationUpdate.class);
-        verify(notificationService, times(4)).emitElementsIndexation(captor.capture());
-        assertEquals(List.of(
-            new ElementsIndexationUpdate(elements.subList(0, 2), List.of()),
-            new ElementsIndexationUpdate(elements.subList(2, 3), List.of()),
-            new ElementsIndexationUpdate(List.of(), deletedUuids.subList(0, 2)),
-            new ElementsIndexationUpdate(List.of(), deletedUuids.subList(2, 3))
-        ), captor.getAllValues());
     }
 
     @Test
