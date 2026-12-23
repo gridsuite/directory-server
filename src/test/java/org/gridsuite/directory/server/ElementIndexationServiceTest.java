@@ -6,12 +6,15 @@
  */
 package org.gridsuite.directory.server;
 
+import org.gridsuite.directory.server.annotations.PostCompletionAdapter;
+import org.gridsuite.directory.server.annotations.PostCompletionAnnotationAspect;
 import org.gridsuite.directory.server.dto.elasticsearch.ElementIndexationInfos;
 import org.gridsuite.directory.server.dto.elasticsearch.ElementsIndexationUpdate;
 import org.gridsuite.directory.server.services.ElementIndexationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
+import org.springframework.aop.aspectj.annotation.AspectJProxyFactory;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
@@ -58,7 +61,10 @@ class ElementIndexationServiceTest {
     @BeforeEach
     void setUp() {
         notificationService = mock(NotificationService.class);
-        elementIndexationService = new ElementIndexationService(notificationService);
+        // without Spring context, the aspect handling @PostCompletion has to be applied explicitly
+        AspectJProxyFactory proxyFactory = new AspectJProxyFactory(new ElementIndexationService(notificationService));
+        proxyFactory.addAspect(new PostCompletionAnnotationAspect(new PostCompletionAdapter()));
+        elementIndexationService = proxyFactory.getProxy();
     }
 
     @Test
