@@ -88,7 +88,7 @@ public class DirectoryService {
         // At study creation, if the corresponding element doesn't exist here yet and doesn't have parent
         // then avoid sending a notification without directory
         if (parentUuid != null) {
-            notificationService.emitDirectoryChanged(DirectoryUpdateInfos.ofElement(elementEntity), userId, errorMessage);
+            notifyDirectoryHasChanged(DirectoryUpdateInfos.ofElement(elementEntity), userId, errorMessage);
         }
     }
 
@@ -455,6 +455,7 @@ public class DirectoryService {
 
         // we update the parent of the moving element
         updateElementParentDirectory(element, newDirectoryUuid);
+        // the element now points to its new parent
         addSubDirectoriesCountUpdate(updateInfos, element);
 
         // reindex descendents
@@ -699,7 +700,8 @@ public class DirectoryService {
         return parentDirectoryUuid;
     }
 
-    // When a directory enters or leaves its parent, the parent itself is updated: its subdirectories count is one of its attributes
+    // When a directory enters or leaves its parent, or is shown to or hidden from users, the parent itself is updated:
+    // its subdirectories count is one of its attributes
     private DirectoryUpdateInfos addSubDirectoriesCountUpdate(DirectoryUpdateInfos updateInfos, DirectoryElementEntity element) {
         if (DIRECTORY.equals(element.getType()) && element.getParentId() != null) {
             updateInfos.addParentDirectory(getDirectoryElementEntity(element.getParentId()));
@@ -708,7 +710,11 @@ public class DirectoryService {
     }
 
     private void notifyDirectoryHasChanged(DirectoryUpdateInfos updateInfos, String userId) {
-        notificationService.emitDirectoryChanged(updateInfos, userId, null);
+        notifyDirectoryHasChanged(updateInfos, userId, null);
+    }
+
+    private void notifyDirectoryHasChanged(DirectoryUpdateInfos updateInfos, String userId, String error) {
+        notificationService.emitDirectoryChanged(updateInfos, userId, error);
     }
 
     /**
@@ -738,9 +744,9 @@ public class DirectoryService {
         String owner = getElement(directoryUuid).getOwner();
         permissionService.updateDirectoryPermissions(directoryUuid, permissions, owner);
         // the directory itself changed: if read permission is removed, it should be hidden from not permitted users
-        DirectoryUpdateInfos updateInfos = DirectoryUpdateInfos.ofElement(getDirectoryElementEntity(directoryUuid))
-            .addDirectory(directoryUuid);
-        notifyDirectoryHasChanged(updateInfos, userId);
+        DirectoryElementEntity directoryEntity = getDirectoryElementEntity(directoryUuid);
+        DirectoryUpdateInfos updateInfos = DirectoryUpdateInfos.ofElement(directoryEntity).addDirectory(directoryUuid);
+        notifyDirectoryHasChanged(addSubDirectoriesCountUpdate(updateInfos, directoryEntity), userId);
     }
 
     @Transactional
