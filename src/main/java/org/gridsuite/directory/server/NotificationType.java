@@ -10,8 +10,6 @@ package org.gridsuite.directory.server;
  * @author Joris Mancini <joris.mancini_externe at rte-france.com>
  */
 enum NotificationType {
-    DELETE_DIRECTORY,
-    ADD_DIRECTORY,
     UPDATE_DIRECTORY,
     UPDATE_SHARED_ELEMENT
 }

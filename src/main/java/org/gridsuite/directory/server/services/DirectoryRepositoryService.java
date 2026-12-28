@@ -45,10 +45,6 @@ public class DirectoryRepositoryService {
         return directoryElementRepository.findAllByIdInAndParentIdAndTypeNot(uuids, parentUuid, DIRECTORY);
     }
 
-    public boolean isRootDirectory(UUID directoryUuid) {
-        return getParentUuid(directoryUuid) == null;
-    }
-
     public boolean isRootDirectoryExist(String rootName) {
         return !directoryElementRepository.findRootDirectoriesByName(rootName).isEmpty();
     }
