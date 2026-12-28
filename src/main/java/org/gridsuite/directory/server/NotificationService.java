@@ -107,10 +107,10 @@ public class NotificationService {
      */
     public void emitSharedElementChanged(UUID elementUuid, Map<ReferenceAttributes.ReferenceType, List<ReferenceAttributes>> referencesByType, Boolean onlyMetadata, String userId) {
         MessageBuilder<Map<ReferenceAttributes.ReferenceType, List<ReferenceAttributes>>> messageBuilder = MessageBuilder.withPayload(referencesByType)
-             .setHeader(HEADER_USER_ID, userId)
-             .setHeader(HEADER_ELEMENT_UUID, elementUuid)
-             .setHeader(HEADER_ONLY_METADATA, onlyMetadata)
-             .setHeader(HEADER_NOTIFICATION_TYPE, NotificationType.UPDATE_SHARED_ELEMENT);
+            .setHeader(HEADER_USER_ID, userId)
+            .setHeader(HEADER_ELEMENT_UUID, elementUuid)
+            .setHeader(HEADER_ONLY_METADATA, onlyMetadata)
+            .setHeader(HEADER_NOTIFICATION_TYPE, NotificationType.UPDATE_SHARED_ELEMENT);
         sendSharedElementUpdateMessage(messageBuilder.build());
     }
 }
