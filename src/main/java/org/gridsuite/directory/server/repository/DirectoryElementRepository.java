@@ -36,6 +36,8 @@ public interface DirectoryElementRepository extends JpaRepository<DirectoryEleme
 
     List<DirectoryElementEntity> findAllByIdIn(List<UUID> uuids);
 
+    long countByIdIn(List<UUID> uuids);
+
     @EntityGraph(attributePaths = {"references"}, type = EntityGraph.EntityGraphType.LOAD)
     List<DirectoryElementEntity> findAllWithReferencesByIdIn(List<UUID> ids);
 
