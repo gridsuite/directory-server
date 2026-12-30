@@ -18,6 +18,8 @@ import org.springframework.web.util.UriComponentsBuilder;
 import java.util.List;
 import java.util.Objects;
 
+import static org.gridsuite.directory.server.NotificationService.HEADER_USER_ID;
+
 /**
  * @author Abdelsalem Hedhili <abdelsalem.hedhili at rte-france.com>
  */
@@ -41,7 +43,7 @@ public class UserAdminService {
         String path = UriComponentsBuilder.fromPath(DELIMITER + USER_ADMIN_API_VERSION + GET_USER_GROUPS_URI)
                 .buildAndExpand(sub).toUriString();
         try {
-            return List.of(Objects.requireNonNull(restClient.get().uri(userAdminServerBaseUri + path).retrieve().toEntity(UserGroupDTO[].class).getBody()));
+            return List.of(Objects.requireNonNull(restClient.get().uri(userAdminServerBaseUri + path).header(HEADER_USER_ID, sub).retrieve().toEntity(UserGroupDTO[].class).getBody()));
         } catch (HttpStatusCodeException e) {
             return List.of();
         }
