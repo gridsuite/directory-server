@@ -51,7 +51,7 @@ class SupervisionTest {
         supervisionService.deleteElementsByIds(uuidsToDelete);
 
         verify(directoryElementRepository, times(1)).deleteAllById(uuidsToDelete);
-        verify(elementIndexationService, times(1)).deleteElements(uuidsToDelete);
+        verify(elementIndexationService, times(1)).deleteAll(uuidsToDelete);
     }
 
     @Test
@@ -72,7 +72,7 @@ class SupervisionTest {
 
         List<DirectoryElementEntity> elementPath = List.of(); // No need path for tests
         verify(directoryElementRepository, times(1)).findAll();
-        verify(elementIndexationService, times(1)).indexElements(allElements.stream().map(e -> e.toElementIndexationInfos(elementPath)).toList());
+        verify(elementIndexationService, times(1)).addAll(allElements.stream().map(e -> e.toElementIndexationInfos(elementPath)).toList());
         verify(directoryElementRepository, times(2)).findElementHierarchy(any(UUID.class));
     }
 

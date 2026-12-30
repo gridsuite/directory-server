@@ -59,12 +59,12 @@ public class DirectoryRepositoryService {
 
     public void deleteElement(UUID elementUuid) {
         directoryElementRepository.deleteById(elementUuid);
-        elementIndexationService.deleteElements(List.of(elementUuid));
+        elementIndexationService.deleteAll(List.of(elementUuid));
     }
 
     public void deleteElements(List<UUID> elementUuids) {
         directoryElementRepository.deleteAllById(elementUuids);
-        elementIndexationService.deleteElements(elementUuids);
+        elementIndexationService.deleteAll(elementUuids);
     }
 
     public boolean canRead(UUID id, String userId) {
@@ -83,7 +83,7 @@ public class DirectoryRepositoryService {
         List<ElementIndexationInfos> elementsInfos = elementEntities.stream()
                 .map(elementEntity -> elementEntity.toElementIndexationInfos(getPath(elementEntity.getParentId(), pathsCache)))
                 .toList();
-        elementIndexationService.indexElements(elementsInfos);
+        elementIndexationService.addAll(elementsInfos);
     }
 
     public UUID getParentUuid(UUID elementUuid) {

@@ -9,7 +9,7 @@ package org.gridsuite.directory.server;
 import org.gridsuite.directory.server.annotations.PostCompletionAdapter;
 import org.gridsuite.directory.server.annotations.PostCompletionAnnotationAspect;
 import org.gridsuite.directory.server.dto.elasticsearch.ElementIndexationInfos;
-import org.gridsuite.directory.server.dto.elasticsearch.ElementsIndexationUpdate;
+import org.gridsuite.directory.server.dto.elasticsearch.IndexationAction;
 import org.gridsuite.directory.server.services.ElementIndexationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -69,16 +69,16 @@ class ElementIndexationServiceTest {
 
     @Test
     void testPublishedImmediatelyOutsideTransaction() {
-        ElementIndexationInfos element = elementInfos(UUID.randomUUID(), "element");
-        elementIndexationService.indexElements(List.of(element));
-        verify(notificationService).emitElementsIndexation(new ElementsIndexationUpdate(List.of(element), List.of()));
+        ElementIndexationInfos element = createIndexationInfos(UUID.randomUUID(), "element");
+        elementIndexationService.addAll(List.of(element));
+        verify(notificationService).emitElementsIndexation(List.of(element), IndexationAction.ADD);
 
         UUID deletedUuid = UUID.randomUUID();
-        elementIndexationService.deleteElements(List.of(deletedUuid));
-        verify(notificationService).emitElementsIndexation(new ElementsIndexationUpdate(List.of(), List.of(deletedUuid)));
+        elementIndexationService.deleteAll(List.of(deletedUuid));
+        verify(notificationService).emitElementsIndexation(List.of(createIndexationInfosToDelete(deletedUuid)), IndexationAction.DELETE);
 
-        elementIndexationService.indexElements(List.of());
-        elementIndexationService.deleteElements(List.of());
+        elementIndexationService.addAll(List.of());
+        elementIndexationService.deleteAll(List.of());
         verifyNoMoreInteractions(notificationService);
     }
 
@@ -87,42 +87,46 @@ class ElementIndexationServiceTest {
         UUID uuid1 = UUID.randomUUID();
         UUID uuid2 = UUID.randomUUID();
         UUID uuid3 = UUID.randomUUID();
-        ElementIndexationInfos element1 = elementInfos(uuid1, "element1");
-        ElementIndexationInfos element2 = elementInfos(uuid2, "element2");
-        ElementIndexationInfos renamedElement1 = elementInfos(uuid1, "renamed1");
-        ElementIndexationInfos reindexedElement3 = elementInfos(uuid3, "element3");
+        ElementIndexationInfos element1 = createIndexationInfos(uuid1, "element1");
+        ElementIndexationInfos element2 = createIndexationInfos(uuid2, "element2");
+        ElementIndexationInfos renamedElement1 = createIndexationInfos(uuid1, "renamed1");
+        ElementIndexationInfos reindexedElement3 = createIndexationInfos(uuid3, "element3");
 
         TRANSACTION_TEMPLATE.executeWithoutResult(status -> {
-            elementIndexationService.indexElements(List.of(element1, element2));
-            elementIndexationService.indexElements(List.of(renamedElement1));
-            elementIndexationService.deleteElements(List.of(uuid2, uuid3));
-            elementIndexationService.indexElements(List.of(reindexedElement3));
+            elementIndexationService.addAll(List.of(element1, element2));
+            elementIndexationService.addAll(List.of(renamedElement1));
+            elementIndexationService.deleteAll(List.of(uuid2, uuid3));
+            elementIndexationService.addAll(List.of(reindexedElement3));
             verifyNoInteractions(notificationService);
         });
 
         InOrder inOrder = inOrder(notificationService);
-        inOrder.verify(notificationService).emitElementsIndexation(new ElementsIndexationUpdate(List.of(element1, element2), List.of()));
-        inOrder.verify(notificationService).emitElementsIndexation(new ElementsIndexationUpdate(List.of(renamedElement1), List.of()));
-        inOrder.verify(notificationService).emitElementsIndexation(new ElementsIndexationUpdate(List.of(), List.of(uuid2, uuid3)));
-        inOrder.verify(notificationService).emitElementsIndexation(new ElementsIndexationUpdate(List.of(reindexedElement3), List.of()));
+        inOrder.verify(notificationService).emitElementsIndexation(List.of(element1, element2), IndexationAction.ADD);
+        inOrder.verify(notificationService).emitElementsIndexation(List.of(renamedElement1), IndexationAction.ADD);
+        inOrder.verify(notificationService).emitElementsIndexation(List.of(createIndexationInfosToDelete(uuid2), createIndexationInfosToDelete(uuid3)), IndexationAction.DELETE);
+        inOrder.verify(notificationService).emitElementsIndexation(List.of(reindexedElement3), IndexationAction.ADD);
         verifyNoMoreInteractions(notificationService);
 
         // the pending changes are not kept for the next transaction
-        ElementIndexationInfos element4 = elementInfos(UUID.randomUUID(), "element4");
-        TRANSACTION_TEMPLATE.executeWithoutResult(status -> elementIndexationService.indexElements(List.of(element4)));
-        verify(notificationService).emitElementsIndexation(new ElementsIndexationUpdate(List.of(element4), List.of()));
+        ElementIndexationInfos element4 = createIndexationInfos(UUID.randomUUID(), "element4");
+        TRANSACTION_TEMPLATE.executeWithoutResult(status -> elementIndexationService.addAll(List.of(element4)));
+        verify(notificationService).emitElementsIndexation(List.of(element4), IndexationAction.ADD);
         verifyNoMoreInteractions(notificationService);
     }
 
     @Test
     void testPublicationFailureDoesNotFailTheCommittedTransaction() {
-        doThrow(new RuntimeException("broker unavailable")).when(notificationService).emitElementsIndexation(any());
-        TRANSACTION_TEMPLATE.executeWithoutResult(status -> elementIndexationService.indexElements(List.of(elementInfos(UUID.randomUUID(), "element"))));
-        verify(notificationService).emitElementsIndexation(any());
+        doThrow(new RuntimeException("broker unavailable")).when(notificationService).emitElementsIndexation(any(), any());
+        TRANSACTION_TEMPLATE.executeWithoutResult(status -> elementIndexationService.addAll(List.of(createIndexationInfos(UUID.randomUUID(), "element"))));
+        verify(notificationService).emitElementsIndexation(any(), any());
     }
 
-    private static ElementIndexationInfos elementInfos(UUID uuid, String name) {
+    private static ElementIndexationInfos createIndexationInfos(UUID uuid, String name) {
         UUID parentUuid = UUID.randomUUID();
         return new ElementIndexationInfos(uuid, name, parentUuid, "TYPE", "owner", Instant.now(), List.of(parentUuid), List.of("parent"));
+    }
+
+    private static ElementIndexationInfos createIndexationInfosToDelete(UUID uuid) {
+        return ElementIndexationInfos.builder().id(uuid).build();
     }
 }

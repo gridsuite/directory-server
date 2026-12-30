@@ -112,7 +112,7 @@ class DirectoryServiceTest {
 
         // check elements are actually deleted
         verify(directoryElementRepository, times(1)).deleteAllById(elementExpectedToDeleteUuids);
-        verify(elementIndexationService, times(1)).deleteElements(elementExpectedToDeleteUuids);
+        verify(elementIndexationService, times(1)).deleteAll(elementExpectedToDeleteUuids);
 
         // notifications should be sent for each deleted element
         verify(notificationService, times(1)).emitDeletedElement(element1.getId(), "user1");

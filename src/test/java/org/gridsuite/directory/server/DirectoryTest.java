@@ -17,10 +17,11 @@ import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
+import org.apache.commons.lang3.tuple.Pair;
 import org.gridsuite.directory.server.dto.*;
 import org.gridsuite.directory.server.dto.ReferenceAttributes.ReferenceType;
 import org.gridsuite.directory.server.dto.elasticsearch.ElementIndexationInfos;
-import org.gridsuite.directory.server.dto.elasticsearch.ElementsIndexationUpdate;
+import org.gridsuite.directory.server.dto.elasticsearch.IndexationAction;
 import org.gridsuite.directory.server.repository.DirectoryElementEntity;
 import org.gridsuite.directory.server.repository.DirectoryElementRepository;
 import org.gridsuite.directory.server.repository.PermissionId;
@@ -2113,36 +2114,40 @@ class DirectoryTest {
             .andExpect(status().isOk());
         List<UUID> deletedUuids = new ArrayList<>();
         for (int i = 0; i < 4; i++) {
-            ElementsIndexationUpdate deletion = receiveElementsIndexation();
-            assertEquals(List.of(), deletion.elementsToIndex());
-            assertEquals(1, deletion.elementsUuidsToDelete().size());
-            deletedUuids.addAll(deletion.elementsUuidsToDelete());
+            Pair<List<ElementIndexationInfos>, IndexationAction> indexationInfos = receiveMessageIndexation();
+            assertEquals(IndexationAction.DELETE, indexationInfos.getRight());
+            assertEquals(1, indexationInfos.getLeft().size());
+            deletedUuids.addAll(indexationInfos.getLeft().stream().map(ElementIndexationInfos::id).toList());
         }
         assertTrue(deletedUuids.containsAll(List.of(otherDirUuid, dirUuid, element.getElementUuid())));
         assertNull(output.receive(TIMEOUT, elementsIndexationDestination));
         output.clear();
     }
 
-    private ElementsIndexationUpdate receiveElementsIndexation() throws Exception {
+    private Pair<List<ElementIndexationInfos>, IndexationAction> receiveMessageIndexation() throws Exception {
         Message<byte[]> message = output.receive(TIMEOUT, elementsIndexationDestination);
         assertNotNull(message, "an indexation message should have been sent");
-        return objectMapper.readValue(message.getPayload(), ElementsIndexationUpdate.class);
+        return Pair.of(
+                objectMapper.readValue(message.getPayload(), new TypeReference<>() { }),
+                IndexationAction.valueOf(String.valueOf(message.getHeaders().get(HEADER_INDEXATION_ACTION)))
+
+        );
     }
 
     private ElementIndexationInfos receiveOnlyIndexedElement() throws Exception {
-        ElementsIndexationUpdate indexationUpdate = receiveElementsIndexation();
-        assertEquals(List.of(), indexationUpdate.elementsUuidsToDelete());
-        assertEquals(1, indexationUpdate.elementsToIndex().size());
-        return indexationUpdate.elementsToIndex().getFirst();
+        Pair<List<ElementIndexationInfos>, IndexationAction> indexationInfos = receiveMessageIndexation();
+        assertEquals(IndexationAction.ADD, indexationInfos.getRight());
+        assertEquals(1, indexationInfos.getLeft().size());
+        return indexationInfos.getLeft().getFirst();
     }
 
     /**
      * checks that the next indexation message contains exactly the given elements, with the given path names
      */
     private void assertIndexedElementsPaths(Map<UUID, List<String>> expectedPathNamesByUuid) throws Exception {
-        ElementsIndexationUpdate indexationUpdate = receiveElementsIndexation();
-        assertEquals(List.of(), indexationUpdate.elementsUuidsToDelete());
-        assertEquals(expectedPathNamesByUuid, indexationUpdate.elementsToIndex().stream()
+        Pair<List<ElementIndexationInfos>, IndexationAction> indexationInfos = receiveMessageIndexation();
+        assertEquals(IndexationAction.ADD, indexationInfos.getRight());
+        assertEquals(expectedPathNamesByUuid, indexationInfos.getLeft().stream()
             .collect(Collectors.toMap(ElementIndexationInfos::id, ElementIndexationInfos::pathName)));
     }
 
