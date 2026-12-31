@@ -11,7 +11,7 @@ import lombok.*;
 import org.apache.commons.lang3.StringUtils;
 import org.gridsuite.directory.server.dto.DirectoryElementStatus;
 import org.gridsuite.directory.server.dto.ElementAttributes;
-import org.gridsuite.directory.server.dto.elasticsearch.DirectoryElementInfos;
+import org.gridsuite.directory.server.dto.elasticsearch.ElementIndexationInfos;
 import java.time.Instant;
 import java.util.*;
 import static org.gridsuite.directory.server.DirectoryService.DIRECTORY;
@@ -108,8 +108,8 @@ public class DirectoryElementEntity {
             Objects.isNull(newElementAttributes.getLastModifiedBy());
     }
 
-    public DirectoryElementInfos toDirectoryElementInfos(List<DirectoryElementEntity> path) {
-        return DirectoryElementInfos.builder()
+    public ElementIndexationInfos toElementIndexationInfos(List<DirectoryElementEntity> path) {
+        return ElementIndexationInfos.builder()
                 .id(getId())
                 .name(getName())
                 .owner(getOwner())

@@ -10,9 +10,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.SneakyThrows;
 import org.gridsuite.directory.server.dto.DirectoryInfos;
 import org.gridsuite.directory.server.dto.ReferenceAttributes;
+import org.gridsuite.directory.server.dto.elasticsearch.ElementIndexationInfos;
+import org.gridsuite.directory.server.dto.elasticsearch.IndexationAction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cloud.stream.function.StreamBridge;
 import org.springframework.integration.support.MessageBuilder;
 import org.springframework.lang.Nullable;
@@ -45,23 +46,29 @@ public class NotificationService {
     public static final String UPDATE_TYPE_ELEMENT_DELETE = "deleteElement";
     public static final String HEADER_ONLY_METADATA = "onlyMetadata";
     public static final String HEADER_EXPORT_UUID = "exportUuid";
+    public static final String HEADER_INDEXATION_ACTION = "action";
     public static final String CASE_EXPORT_FINISHED = "caseExportFinished";
     private static final String CATEGORY_BROKER_OUTPUT = DirectoryService.class.getName() + ".output-broker-messages";
     private static final Logger MESSAGE_OUTPUT_LOGGER = LoggerFactory.getLogger(CATEGORY_BROKER_OUTPUT);
 
-    @Autowired
     private StreamBridge directoryUpdatePublisher;
 
-    @Autowired
     protected ObjectMapper mapper;
 
-    public NotificationService(ObjectMapper mapper) {
+    public NotificationService(StreamBridge directoryUpdatePublisher, ObjectMapper mapper) {
+        this.directoryUpdatePublisher = directoryUpdatePublisher;
         this.mapper = mapper;
     }
 
     private void sendUpdateMessage(Message<String> message) {
         MESSAGE_OUTPUT_LOGGER.debug("Sending message : {}", message);
         directoryUpdatePublisher.send("publishDirectoryUpdate-out-0", message);
+    }
+
+    public void emitElementsIndexation(List<ElementIndexationInfos> indexationInfos, IndexationAction action) {
+        Message<List<ElementIndexationInfos>> message = MessageBuilder.withPayload(indexationInfos).setHeader(HEADER_INDEXATION_ACTION, action).build();
+        MESSAGE_OUTPUT_LOGGER.debug("Sending indexation message : {} elements, {} action", indexationInfos.size(), action);
+        directoryUpdatePublisher.send("publishElementsIndexation-out-0", message);
     }
 
     private void sendSharedElementUpdateMessage(Message<Map<ReferenceAttributes.ReferenceType, List<ReferenceAttributes>>> message) {
